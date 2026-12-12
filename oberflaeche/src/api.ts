@@ -3,7 +3,7 @@
 
 import type {
   Dateifehler, Dokumentfilter, Dokumentliste, Duplikatgruppe, Klassifizierung,
-  KlassifizierungNeu, Modus, Quellordner, Stand, Suchantwort, Ueberblick, Verlaufseintrag,
+  KlassifizierungNeu, Lenkungsaenderung, Lenkungseintrag, Modus, Quellordner, Stand, Suchantwort, Ueberblick, Verlaufseintrag,
   Verzeichnisse, Vorschaudaten,
 } from "./typen";
 
@@ -125,6 +125,13 @@ export function stufeEin(ziel: "datei" | "ordner", pfade: string[], stufe: strin
 
 export const holeVerlauf = (signal?: AbortSignal) =>
   rufe<Verlaufseintrag[]>("api/einstufung/verlauf", { signal });
+
+/** Trägt Freigabe und Prüfdatum für Dateien oder Ordner ein. */
+export const lenke = (ziel: "datei" | "ordner", pfade: string[], aenderung: Lenkungsaenderung) =>
+  rufe<{ geschrieben: number }>("api/lenkung", schreibend("POST", { ziel, pfade, ...aenderung, anmerkung: "" }));
+
+export const holeLenkungsverlauf = (pfad?: string | null, signal?: AbortSignal) =>
+  rufe<Lenkungseintrag[]>(mitAngaben("api/lenkung/verlauf", { pfad }), { signal });
 
 export const EXPORTFORMATE = ["html", "xlsx", "csv", "md"] as const;
 export type Exportformat = (typeof EXPORTFORMATE)[number];

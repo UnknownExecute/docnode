@@ -1,7 +1,8 @@
 // Beispielantworten nach docs/schnittstelle.md für die Komponententests.
 
 import type {
-  Berichtsdokument, Dokumentliste, Duplikatgruppe, Klassifizierung, Stand, Suchantwort, Ueberblick,
+  Berichtsdokument, Dokumentliste, Duplikatgruppe, Klassifizierung, Lenkungseintrag, Stand, Suchantwort,
+  Ueberblick,
   Verlaufseintrag, Verzeichnisse, Vorschaudaten,
 } from "./typen";
 
@@ -93,6 +94,7 @@ export const UEBERBLICK: Ueberblick = {
     besondere_kategorien: 1, nicht_lesbar: 4, mit_kennzeichnung: 3,
     schutzbeduerftig_ohne_kennzeichnung: 0, duplikatgruppen: 6, dateien_in_duplikaten: 13,
     ueberzaehlige_bytes: 3 * 1024 * 1024,
+    freigegeben: 7, bestaetigt_ohne_freigabe: 1, mit_pruefdatum: 9, pruefung_faellig: 2,
     je_stufe: [
       { kennung: "oeffentlich", name: "öffentlich", vorgeschlagen: 2, bestaetigt: 0 },
       { kennung: "intern", name: "intern", vorgeschlagen: 46, bestaetigt: 1 },
@@ -106,11 +108,13 @@ export const UEBERBLICK: Ueberblick = {
       pfad: "korpus", dokumente: 94, je_stufe: { intern: 46, vertraulich: 38, streng_vertraulich: 8, oeffentlich: 2 },
       vorschlag: "streng_vertraulich", stufe: null, status: "offen", bestaetigt_von: null,
       bestaetigt_am: null, mit_personendaten: 29, offen: 86, abweichungen: 2,
+      freigegeben_von: null, freigegeben_am: null, pruefdatum: null, lenkung_von: null,
     },
     {
       pfad: "korpus/Personal", dokumente: 8, je_stufe: { streng_vertraulich: 8 },
       vorschlag: "streng_vertraulich", stufe: "streng_vertraulich", status: "bestaetigt",
       bestaetigt_von: "anna", bestaetigt_am: 1765548000, mit_personendaten: 6, offen: 0, abweichungen: 0,
+      freigegeben_von: "eva", freigegeben_am: 1765548000, pruefdatum: "2020-02-01", lenkung_von: null,
     },
   ],
 };
@@ -127,6 +131,7 @@ export const BERICHTSDOKUMENT: Berichtsdokument = {
     { art: "geburtsdatum", name: "Geburtsdatum", schwere: "hoch", anzahl: 1, seiten: [1], beispiel: "14.••.••96" },
   ],
   duplikat: null,
+  freigegeben_von: null, freigegeben_am: null, pruefdatum: null, lenkung_von: null, herkunft: null,
 };
 
 export const DOKUMENTE: Dokumentliste = {
@@ -141,6 +146,7 @@ export const DOKUMENTE: Dokumentliste = {
       stufe: "intern", status: "bestaetigt", bestaetigt_von: "anna", bestaetigt_am: 1765548000,
       abweichung: "Der Vorschlag (vertraulich) ist höher als die bestätigte Stufe (intern).",
       kennzeichnung: "vertraulich", duplikat: 1,
+      freigegeben_von: "eva", freigegeben_am: 1765548000, pruefdatum: "2999-06-30",
     },
     {
       ...BERICHTSDOKUMENT,
@@ -169,8 +175,20 @@ export const DUPLIKATE: Duplikatgruppe[] = [
 ];
 
 export const VERLAUF: Verlaufseintrag[] = [
-  { ziel: "ordner", pfad: "korpus/Personal", stufe: "streng_vertraulich", von: "anna", am: 1765548000, vorschlag: "streng_vertraulich", anmerkung: "" },
-  { ziel: "datei", pfad: "archiv/alt.pdf", stufe: null, von: "anna", am: 1765540000, vorschlag: "intern", anmerkung: "Irrtum" },
+  { ziel: "ordner", pfad: "korpus/Personal", stufe: "streng_vertraulich", von: "anna", am: 1765548000, vorschlag: "streng_vertraulich", anmerkung: "", herkunft: "docnode" },
+  { ziel: "datei", pfad: "archiv/alt.pdf", stufe: null, von: "anna", am: 1765540000, vorschlag: "intern", anmerkung: "Irrtum", herkunft: "docnode" },
+];
+
+export const LENKUNGSVERLAUF: Lenkungseintrag[] = [
+  {
+    ziel: "datei", pfad: "korpus/Verträge/Mietvertrag_Lager_Halle3.pdf", freigegeben_von: "eva",
+    freigegeben_am: 1765548000, pruefdatum: "2999-06-30", von: "eva", am: 1765548000, herkunft: "docnode",
+    anmerkung: "",
+  },
+  {
+    ziel: "ordner", pfad: "archiv/Alt", freigegeben_von: null, freigegeben_am: null, pruefdatum: "2020-02-01",
+    von: "anna", am: 1765540000, herkunft: "QM-Handbuch", anmerkung: "aus der Liste",
+  },
 ];
 
 /** Die Antworten, die die Bericht-Ansicht beim Öffnen abruft. */
@@ -180,6 +198,7 @@ export const BERICHTSANTWORTEN: Record<string, unknown> = {
   "GET api/bericht/dokumente": DOKUMENTE,
   "GET api/bericht/duplikate": DUPLIKATE,
   "GET api/einstufung/verlauf": VERLAUF,
+  "GET api/lenkung/verlauf": LENKUNGSVERLAUF,
 };
 
 /** Ersetzt fetch durch feste Antworten je Pfadanfang und merkt sich die Aufrufe. */

@@ -1,23 +1,34 @@
 import { useState } from "react";
-import type { Einstufen } from "./Bericht";
-import { formatiereDatum, statusName, stufenName, verteilung } from "./hilfen";
-import type { Berichtsordner, Stufe } from "./typen";
+import type { Einstufen, Lenken } from "./Bericht";
+import {
+  formatiereDatum, formatiereTag, freigabeText, istUeberfaellig, statusName, stufenName, verteilung,
+} from "./hilfen";
+import { Freigabeknopf, Pruefdatumsfeld } from "./Lenkungsaktionen";
+import type { Berichtsordner, Lenkungsaenderung, Stufe } from "./typen";
 
-/** Ordner mit Vorschlag und bestätigter Stufe. Die Auswahl legt die Stufe des Ordners fest. */
+/** Ordner mit Vorschlag, bestätigter Stufe, Freigabe und Prüfdatum.
+ *  Die Auswahl legt die Stufe des Ordners fest. */
 export function Ordnertabelle(props: {
   ordner: Berichtsordner[];
   stufen: Stufe[];
   gewaehlt: string | null;
   waehle: (pfad: string) => void;
   einstufen: Einstufen;
+  lenken: Lenken;
 }) {
-  const { ordner, stufen, gewaehlt, waehle, einstufen } = props;
+  const { ordner, stufen, gewaehlt, waehle, einstufen, lenken } = props;
   const [fehler, setzeFehler] = useState<string | null>(null);
   const [beschaeftigt, setzeBeschaeftigt] = useState<string | null>(null);
 
   async function lege(pfad: string, stufe: string) {
     setzeBeschaeftigt(pfad);
     setzeFehler(await einstufen("ordner", [pfad], stufe || null));
+    setzeBeschaeftigt(null);
+  }
+
+  async function lenke(pfad: string, aenderung: Lenkungsaenderung) {
+    setzeBeschaeftigt(pfad);
+    setzeFehler(await lenken("ordner", [pfad], aenderung));
     setzeBeschaeftigt(null);
   }
 
@@ -42,6 +53,8 @@ export function Ordnertabelle(props: {
               <th scope="col">Verteilung der Vorschläge</th>
               <th scope="col">Bestätigt</th>
               <th scope="col">Stufe des Ordners</th>
+              <th scope="col">Freigabe</th>
+              <th scope="col">Prüfdatum</th>
               <th scope="col" className="zahl">
                 mit pers. Daten
               </th>
@@ -104,6 +117,37 @@ export function Ordnertabelle(props: {
                       ))}
                     </select>
                   </td>
+                  <td>
+                    <div className="lenkung">
+                      <span className={o.freigegeben_von ? undefined : "angabe"}>
+                        {freigabeText(o.freigegeben_von, o.freigegeben_am)}
+                        {o.lenkung_von && (o.freigegeben_von || o.pruefdatum) ? ` (über Ordner ${o.lenkung_von})` : ""}
+                      </span>
+                      <Freigabeknopf
+                        freigegeben={!o.lenkung_von && !!o.freigegeben_von}
+                        gesperrt={beschaeftigt !== null}
+                        lenken={(aenderung) => void lenke(o.pfad, aenderung)}
+                      />
+                    </div>
+                  </td>
+                  <td>
+                    <div className="lenkung">
+                      {o.pruefdatum ? (
+                        <span>
+                          {formatiereTag(o.pruefdatum)}
+                          {istUeberfaellig(o.pruefdatum) && <span className="kennzeichen faellig">überfällig</span>}
+                        </span>
+                      ) : (
+                        <span className="angabe">keines</span>
+                      )}
+                      <Pruefdatumsfeld
+                        name={`Ordner ${o.pfad}`}
+                        pruefdatum={o.lenkung_von ? null : o.pruefdatum}
+                        gesperrt={beschaeftigt !== null}
+                        lenken={(aenderung) => void lenke(o.pfad, aenderung)}
+                      />
+                    </div>
+                  </td>
                   <td className="zahl">{o.mit_personendaten}</td>
                   <td className="zahl">{o.offen}</td>
                   <td className={o.abweichungen > 0 ? "zahl warnung" : "zahl"}>{o.abweichungen}</td>
@@ -116,6 +160,8 @@ export function Ordnertabelle(props: {
       <p className="angabe">
         Eine Stufe für einen Ordner gilt für alles darunter, solange ein Dokument oder Unterordner
         nicht eigens eingestuft ist. „nicht festgelegt“ nimmt die Entscheidung zurück.
+        Freigabe und Prüfdatum eines Ordners gelten ebenso für alles darunter, solange dort nichts
+        Eigenes eingetragen ist.
       </p>
     </>
   );

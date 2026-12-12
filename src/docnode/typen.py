@@ -331,6 +331,27 @@ class Einstufung:
     sha256: str | None = None  # Stand der Datei bei der Entscheidung
     vorschlag: str | None = None  # was die Software zu dem Zeitpunkt vorschlug
     anmerkung: str = ""
+    herkunft: str = "docnode"  # oder der Name der Quelle, aus der die Angabe eingelesen wurde
+
+
+@dataclass(frozen=True)
+class Lenkung:
+    """Angaben zur Lenkung einer Datei oder eines Ordners: Freigabe und Prüfdatum.
+
+    Wie bei der Einstufung bleibt jede Zeile erhalten, gültig ist die letzte je
+    Ziel. `herkunft` sagt, ob die Angabe in docnode gemacht oder aus einer anderen
+    Quelle (etwa dem Dokumentenprogramm des Kunden) eingelesen wurde."""
+
+    ziel: str  # 'datei' oder 'ordner'
+    pfad: str
+    freigegeben_von: str | None  # None: nicht freigegeben
+    freigegeben_am: float | None
+    pruefdatum: str | None  # nächste Prüfung fällig am, JJJJ-MM-TT
+    von: str  # wer die Angabe eingetragen hat
+    am: float
+    sha256: str | None = None  # Stand der Datei bei der Freigabe
+    herkunft: str = "docnode"
+    anmerkung: str = ""
 
 
 @dataclass(frozen=True)
@@ -366,6 +387,11 @@ class Dokumentzeile:
     kennzeichnung: str | None
     personendaten: tuple[Personenfund, ...]
     duplikat: int | None  # Nummer der Duplikatgruppe im Bericht
+    freigegeben_von: str | None = None
+    freigegeben_am: float | None = None
+    pruefdatum: str | None = None  # JJJJ-MM-TT
+    lenkung_von: str | None = None  # Ordner, von dem Freigabe und Prüfdatum stammen
+    herkunft: str | None = None  # Quellen der Angaben, wenn nicht alles aus docnode stammt
 
 
 @dataclass(frozen=True)
@@ -383,6 +409,10 @@ class Ordnerzeile:
     mit_personendaten: int
     offen: int  # Dokumente ohne geltende Stufe
     abweichungen: int
+    freigegeben_von: str | None = None  # Freigabe des Ordners (auch geerbt)
+    freigegeben_am: float | None = None
+    pruefdatum: str | None = None
+    lenkung_von: str | None = None  # Ordner darüber, von dem Freigabe und Prüfdatum stammen
 
 
 @dataclass
@@ -401,4 +431,5 @@ class Bericht:
     ordner: list[Ordnerzeile]
     duplikate: list[Duplikatgruppe]
     verlauf: list[Einstufung] = field(default_factory=list)  # Entscheidungen, neueste zuerst
+    lenkungsverlauf: list[Lenkung] = field(default_factory=list)
     kennzeichnung_daten: str = ""  # z. B. "synthetischer Korpus"

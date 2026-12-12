@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  EXPORTFORMATE, exportAdresse, holeKlassifizierung, holeUeberblick, stufeEin, type Exportformat,
+  EXPORTFORMATE, exportAdresse, holeKlassifizierung, holeUeberblick, lenke, stufeEin, type Exportformat,
 } from "./api";
 import { Dokumentliste } from "./Dokumentliste";
 import { Duplikatliste } from "./Duplikatliste";
@@ -8,7 +8,9 @@ import { Einstufungsverlauf } from "./Einstufungsverlauf";
 import { formatiereGroesse, formatiereZeitpunkt } from "./hilfen";
 import { Ordnertabelle } from "./Ordnertabelle";
 import { Stufenbearbeitung } from "./Stufenbearbeitung";
-import type { Berichtsdokument, Kennzahlen, Klassifizierung, Quellordner, Ueberblick } from "./typen";
+import type {
+  Berichtsdokument, Kennzahlen, Klassifizierung, Lenkungsaenderung, Quellordner, Ueberblick,
+} from "./typen";
 import { Vorschau } from "./Vorschau";
 
 const EXPORTNAMEN: Record<Exportformat, string> = {
@@ -25,6 +27,13 @@ export type Einstufen = (
   stufe: string | null | "vorschlag",
 ) => Promise<string | null>;
 
+/** Trägt Freigabe oder Prüfdatum ein. Gibt die Fehlermeldung zurück oder null, wenn es geklappt hat. */
+export type Lenken = (
+  ziel: "datei" | "ordner",
+  pfade: string[],
+  aenderung: Lenkungsaenderung,
+) => Promise<string | null>;
+
 function kennzahlenliste(k: Kennzahlen): { name: string; wert: string; achtung?: boolean }[] {
   const ganz = (x: number) => x.toLocaleString("de-DE");
   return [
@@ -32,6 +41,14 @@ function kennzahlenliste(k: Kennzahlen): { name: string; wert: string; achtung?:
     { name: "bestätigt", wert: ganz(k.bestaetigt) },
     { name: "über Ordner bestätigt", wert: ganz(k.geerbt) },
     { name: "offen", wert: ganz(k.offen) },
+    { name: "freigegeben", wert: ganz(k.freigegeben) },
+    {
+      name: "bestätigt, aber nicht freigegeben",
+      wert: ganz(k.bestaetigt_ohne_freigabe),
+      achtung: k.bestaetigt_ohne_freigabe > 0,
+    },
+    { name: "mit Prüfdatum", wert: ganz(k.mit_pruefdatum) },
+    { name: "Prüfung fällig", wert: ganz(k.pruefung_faellig), achtung: k.pruefung_faellig > 0 },
     { name: "Hinweise zu prüfen", wert: ganz(k.abweichungen), achtung: k.abweichungen > 0 },
     { name: "mit personenbezogenen Daten", wert: ganz(k.mit_personendaten) },
     { name: "besondere Kategorien", wert: ganz(k.besondere_kategorien), achtung: k.besondere_kategorien > 0 },
@@ -98,6 +115,23 @@ export function Bericht(props: { quellordner: Quellordner[] }) {
       try {
         await stufeEin(ziel, pfade, stufe);
         return null;
+      } catch (f) {
+        return (f as Error).message;
+      } finally {
+        ladeNeu();
+      }
+    },
+    [ladeNeu],
+  );
+
+  const lenken: Lenken = useCallback(
+    async (ziel, pfade, aenderung) => {
+      try {
+        const antwort = await lenke(ziel, pfade, aenderung);
+        // Der Dienst schreibt nichts, wenn die Angabe schon so gilt oder nur von weiter oben geerbt ist.
+        return antwort.geschrieben === 0
+          ? "Es wurde nichts geändert: Die Angabe gilt schon so oder stammt von einem Ordner darüber."
+          : null;
       } catch (f) {
         return (f as Error).message;
       } finally {
@@ -221,6 +255,7 @@ export function Bericht(props: { quellordner: Quellordner[] }) {
               gewaehlt={pfad}
               waehle={zeigeOrdner}
               einstufen={einstufen}
+              lenken={lenken}
             />
           </section>
 
@@ -234,6 +269,7 @@ export function Bericht(props: { quellordner: Quellordner[] }) {
               setzePfad={setzePfad}
               stand={stand}
               einstufen={einstufen}
+              lenken={lenken}
               zeigeVorschau={setzeVorschau}
             />
           </section>

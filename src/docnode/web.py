@@ -21,6 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import oeffnen, verzeichnisse
 from .einstufung import EinstufungsFehler
 from .klassifizierung import SchemaFehler
+from .lenkung import LenkungsFehler
 from .dienst import Dienst, OrdnerInArbeit
 from .quellen import QuellenFehler
 
@@ -78,6 +79,14 @@ class EinstufungNeu(BaseModel):
     pfade: list[str]
     stufe: str | None = None
     vorschlag_uebernehmen: bool = False
+    anmerkung: str = ""
+
+
+class LenkungNeu(BaseModel):
+    ziel: Literal["datei", "ordner"]
+    pfade: list[str]
+    freigabe: Literal["erteilen", "zuruecknehmen"] | None = None
+    pruefdatum: str | None = None
     anmerkung: str = ""
 
 
@@ -298,7 +307,8 @@ def erzeuge_app(
         stufe: str | None = None,
         status: Literal["bestaetigt", "geerbt", "offen"] | None = None,
         art: str | None = None,
-        nur: Literal["abweichungen", "personendaten", "duplikate", "fehler"] | None = None,
+        nur: Literal["abweichungen", "personendaten", "duplikate", "fehler", "ohne_freigabe",
+                     "pruefung_faellig"] | None = None,
         versatz: int = Query(0, ge=0), anzahl: int = Query(100, ge=1, le=500),
     ):
         return _mit_ordner(dienst.bericht_dokumente, ordner, pfad=pfad, vorschlag=vorschlag,
@@ -325,6 +335,18 @@ def erzeuge_app(
                                     anmerkung=koerper.anmerkung)
         except EinstufungsFehler as fehler:
             raise Fehler(400, str(fehler)) from fehler
+
+    @app.post("/api/lenkung")
+    def lenkung_neu(koerper: LenkungNeu):
+        try:
+            return dienst.lenken(koerper.ziel, koerper.pfade, freigabe=koerper.freigabe,
+                                 pruefdatum=koerper.pruefdatum, anmerkung=koerper.anmerkung)
+        except LenkungsFehler as fehler:
+            raise Fehler(400, str(fehler)) from fehler
+
+    @app.get("/api/lenkung/verlauf")
+    def lenkung_verlauf(pfad: str | None = None):
+        return dienst.lenkungsverlauf(pfad or None)
 
     @app.get("/api/einstufung/verlauf")
     def einstufung_verlauf(pfad: str | None = None):
