@@ -107,6 +107,13 @@ def _parser() -> argparse.ArgumentParser:
                    help="Nur diese Quellordner freigeben (mehrfach möglich). Standard: alle im Index")
     c.add_argument("--protokoll", default=None, metavar="DATEI",
                    help="Protokoll der Abfragen (Standard: neben dem Index)")
+    c.add_argument("--windows-rechte", action="store_true",
+                   help="Prototyp: Treffer nach den im Index gespeicherten Windows-Rechten "
+                        "filtern (Abgleich siehe docs/rechtepruefung.md). Ohne gespeicherte "
+                        "Rechte gibt es keine Treffer")
+    c.add_argument("--als-benutzer", default=None, metavar="NAME",
+                   help="Nur zum Testen mit --windows-rechte: als dieses Domänenkonto abfragen "
+                        "statt als der am Rechner angemeldete Benutzer")
     return p
 
 
@@ -144,7 +151,23 @@ def _mcp(args) -> int:
               "`docnode indexieren` ausführen.", file=sys.stderr)
         return 2
     protokoll = Protokoll(args.protokoll or standardpfad(args.db))
-    auskunft = Auskunft(args.db, rechte=OrdnerFreigabe(args.ordner or None), protokoll=protokoll)
+    regel = OrdnerFreigabe(args.ordner or None)
+    benutzer = angemeldeter_benutzer()
+    rechte_speicher = None
+    if args.als_benutzer and not args.windows_rechte:
+        print("--als-benutzer gilt nur zusammen mit --windows-rechte.", file=sys.stderr)
+        return 2
+    if args.windows_rechte:
+        from .rechte import AclPruefung, AlleRegeln, verzeichnis_benutzer
+        from .speicher import Speicher
+
+        rechte_speicher = Speicher(args.db, nur_lesen=True, mehrere_threads=True)
+        benutzer = verzeichnis_benutzer(rechte_speicher, args.als_benutzer or benutzer.name)
+        if not benutzer.sid:
+            print(f"docnode: Das Konto {benutzer.name} steht nicht im Index oder ist gesperrt. "
+                  "Es bekommt keine Treffer.", file=sys.stderr)
+        regel = AlleRegeln(regel, AclPruefung(rechte_speicher))
+    auskunft = Auskunft(args.db, rechte=regel, protokoll=protokoll)
     unbekannt = sorted(set(args.ordner) - set(auskunft.ordner_kennungen()))
     if unbekannt:
         print(f"Unbekannte Ordner: {', '.join(unbekannt)}. Im Index stehen: "
@@ -152,9 +175,9 @@ def _mcp(args) -> int:
               file=sys.stderr)
         auskunft.schliessen()
         return 2
-    benutzer = angemeldeter_benutzer()
     print(f"docnode: Claude-Anbindung aktiv für {benutzer.name}. Freigegeben: "
-          f"{', '.join(args.ordner) if args.ordner else 'alle Ordner im Index'}. "
+          f"{', '.join(args.ordner) if args.ordner else 'alle Ordner im Index'}"
+          f"{', gefiltert nach Windows-Rechten' if args.windows_rechte else ''}. "
           f"Treffer und gelesene Texte gehen an Anthropic. Protokoll: {protokoll.pfad}",
           file=sys.stderr, flush=True)
     auskunft.starten()
@@ -164,6 +187,8 @@ def _mcp(args) -> int:
         pass
     finally:
         auskunft.schliessen()
+        if rechte_speicher is not None:
+            rechte_speicher.schliessen()
     return 0
 
 

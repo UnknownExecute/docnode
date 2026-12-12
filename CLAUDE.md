@@ -1,8 +1,10 @@
 # docnode
 
 Lokale Dokumentensuche für KMU. Stand: Phase 2 (Klassifizierungsbericht) auf Phase 1 (lokaler
-Dienst mit Web-Oberfläche für den Einzelplatz) und der Pipeline aus Phase 0. Umfang und Aufbau stehen in `docs/architektur.md`,
-die HTTP-Schnittstelle in `docs/schnittstelle.md`, die Claude-Anbindung in `docs/claude_anbindung.md`.
+Dienst mit Web-Oberfläche für den Einzelplatz) und der Pipeline aus Phase 0. Umfang und Aufbau
+stehen in `docs/architektur.md`, die HTTP-Schnittstelle in `docs/schnittstelle.md`, die
+Claude-Anbindung in `docs/claude_anbindung.md`, der Machbarkeitstest zur Rechteprüfung für
+Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
 
 ## Feste Regeln
 
@@ -21,6 +23,9 @@ die HTTP-Schnittstelle in `docs/schnittstelle.md`, die Claude-Anbindung in `docs
    Die Claude-Anbindung (`docnode mcp`) ist kein Netzwerkzugriff von docnode, der Prozess bleibt
    gesperrt. Aber ihre Antworten gehen über Claude an Anthropic. Sie startet deshalb nur mit
    `--an-claude-freigeben`, ist kein Teil des Dienstes und öffnet den Index nur lesend.
+   Für Phase 3 entschieden (12.12.2026): Der Rechteabgleich darf als eigener Hilfsprozess mit
+   Dateiserver (SMB) und Verzeichnis (LDAP) im Firmennetz sprechen, nur mit den eingetragenen
+   Servern. Der Hauptprozess bleibt gesperrt. Gebaut ist dieser Hilfsprozess noch nicht.
 3. **Python, jede Stufe als eigenes Modul mit Tests.** Neue Funktion heißt neuer Test.
 4. **Die Module reden nur über die Typen in `src/docnode/typen.py` miteinander.**
    SQL steht ausschließlich in `speicher.py`.
@@ -92,4 +97,12 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   laufen lassen und mit `docs/messung_synthetisch_bericht.md` vergleichen. `testdaten/korpus`
   bleibt die Messlatte der Suche und wird dafür nicht verändert. Der Bericht trägt keine
   Klartextwerte personenbezogener Daten und landet nie im Quellordner.
+- Rechteprüfung (Prototyp für Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung`
+  filtert damit aus dem Index, im Zweifel immer Nein. Rechte und Konten schreibt ein Abgleich in den
+  Index (`speicher.setze_pfadrechte`, `setze_freigaberechte`, `setze_verzeichniskonto`). Code, der dafür
+  mit Dateiserver oder Verzeichnis spricht, liegt bisher nur unter `werkzeuge/rechtetest/`. In docnode
+  selbst gehört er in einen eigenen Hilfsprozess (Regel 2). Die strenge Prüfung (auch die Ordner über
+  der Datei müssen lesbar sein) ist der Standard und bleibt es. Nach Änderungen an `acl.py` oder `rechte.py`
+  den Gesamttest gegen Samba laufen lassen (`docs/rechtepruefung.md`, Abschnitt Testumgebung).
+  Zahlen daraus immer als „gegen Samba“ kennzeichnen, nicht als Windows.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

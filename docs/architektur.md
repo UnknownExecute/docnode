@@ -62,7 +62,9 @@ gemeinsamen Datentypen und `netzsperre.py` setzt die Netzwerkregel durch.
 - **pypdf statt PyMuPDF.** PyMuPDF wäre schneller, steht aber unter AGPL. Für ein
   Verkaufsprodukt ist pypdf (BSD) die sichere Wahl.
 - **Rechte werden gespeichert, aber noch nicht geprüft.** Phase 0 legt Unix-Rechte und Besitzer
-  ab. Die Auflösung von Windows-Rechten und Gruppen ist eine eigene offene Frage für Phase 3.
+  ab. Für Windows-Rechte und Gruppen gibt es einen Machbarkeitstest mit Prototyp
+  (`docs/rechtepruefung.md`): Die Prüfung aus gespeicherten Zugriffslisten ist gegen Samba bestätigt,
+  Abgleich und Anmeldung im Dienst fehlen noch.
 
 ## Bekannte Grenzen
 

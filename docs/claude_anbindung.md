@@ -112,6 +112,9 @@ nicht vorhandenen Datei nicht zu unterscheiden.
 
 ## Später: domänenweiter Betrieb
 
+Stand des Machbarkeitstests zur Rechteprüfung: `docs/rechtepruefung.md`. Als Prototyp filtert
+`docnode mcp --windows-rechte` schon nach Windows-Rechten, die ein Abgleich im Index gespeichert hat.
+
 Ziel: Jeder Mitarbeiter verbindet Claude mit docnode und sieht genau die Dokumente, die er auch
 im Dateisystem öffnen darf. Die Schnittstelle ist darauf vorbereitet, gebaut ist davon noch nichts.
 
@@ -140,9 +143,9 @@ Was dazukommt (Phase 3):
    - *Entfernter MCP-Server* (HTTPS, Streamable HTTP) mit Anmeldung über OAuth am
      Verzeichnisdienst der Firma. In Claude wird er einmal als eigener Connector eingetragen,
      bei Team- und Enterprise-Plänen zentral für alle, und jeder meldet sich mit seinem Konto an.
-     Vor dem Bau zu klären: Ob Claude solche Connectoren von den Servern von Anthropic aus
-     aufruft. Dann müsste docnode aus dem Internet erreichbar sein, und das ist eine eigene
-     Sicherheitsentscheidung.
+     Geklärt (Dokumentation von Anthropic, 12.12.2026): Claude ruft solche Connectoren von den
+     Servern von Anthropic aus auf. docnode müsste dafür aus dem Internet erreichbar sein
+     (Port 443). Einzelheiten und Quellen in `docs/rechtepruefung.md`.
 4. **Freigabe je Klassifizierungsstufe**: welche Ordner überhaupt an Claude gehen dürfen,
    zentral festgelegt und nicht je Arbeitsplatz.
 5. **Protokoll zentral und unveränderbar**, mit Auswertung (wer hat wann welche Datei an Claude gegeben).

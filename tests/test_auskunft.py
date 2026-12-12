@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from conftest import schreibe_windows_rechte
 
 from docnode.auskunft import Auskunft, KeinZugriff
 from docnode.einbettung import HashEinbetter
@@ -197,3 +198,31 @@ def test_index_der_kommandozeile_ohne_kennungen(korpus: Path, tmp_path: Path):
         assert a.lies(ICH, "notiz.txt")["seiten"]
     finally:
         a.schliessen()
+
+
+# --- Windows-Rechte (Phase 3): dieselbe Auskunft, andere Rechteprüfung -------------
+
+def test_zwei_konten_sehen_verschiedene_treffer(dienst_index: Path):
+    from docnode.rechte import AclPruefung, verzeichnis_benutzer
+
+    schreibe_windows_rechte(dienst_index)
+    lesend = Speicher(dienst_index, nur_lesen=True, mehrere_threads=True)
+    a = Auskunft(dienst_index, einbetter=HashEinbetter(), rechte=AclPruefung(lesend))
+    try:
+        clara, dora = (verzeichnis_benutzer(lesend, n) for n in ("clara", "dora"))
+        frage = "Gehaltsliste Sommer brutto"
+        assert a.suche(clara, frage)["treffer"][0]["pfad"] == "privat/gehalt.txt"
+        bei_dora = [t["pfad"] for t in a.suche(dora, frage, anzahl=25)["treffer"]]
+        assert bei_dora and "privat/gehalt.txt" not in bei_dora
+        assert "Sommer" in a.lies(clara, "privat/gehalt.txt")["seiten"][0]["text"]
+        with pytest.raises(KeinZugriff):
+            a.lies(dora, "privat/gehalt.txt")
+        # Der Stand zählt nur, was das Konto lesen darf.
+        zahl = lambda antwort: {o["ordner"]: o["dateien"] for o in antwort["ordner"]}  # noqa: E731
+        assert zahl(a.stand(clara))["privat"] == 2 and zahl(a.stand(dora))["privat"] == 1
+        # Ein Konto, das der Index nicht kennt, sieht nichts.
+        fremd = verzeichnis_benutzer(lesend, "fremd")
+        assert a.suche(fremd, frage)["treffer"] == [] and a.stand(fremd)["ordner"] == []
+    finally:
+        a.schliessen()
+        lesend.schliessen()

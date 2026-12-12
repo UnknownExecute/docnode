@@ -16,6 +16,8 @@ pytestmark = pytest.mark.mcp
 import anyio
 from mcp import Client, StdioServerParameters
 
+from conftest import schreibe_windows_rechte
+
 from docnode.auskunft import Auskunft
 from docnode.cli import main
 from docnode.einbettung import HashEinbetter
@@ -125,6 +127,43 @@ def test_befehl_mcp_als_hilfsprozess(dienst_index: Path, tmp_path: Path):
     zeilen = Protokoll(protokoll).lies()
     assert [z["werkzeug"] for z in zeilen] == ["dokumente_suchen", "dokument_lesen"]
     assert zeilen[1]["abgelehnt"]
+
+
+def test_befehl_mcp_mit_windows_rechten(dienst_index: Path, tmp_path: Path, capsys):
+    """Prototyp für Phase 3: dieselben Werkzeuge, gefiltert nach den Rechten eines Domänenkontos."""
+    schreibe_windows_rechte(dienst_index)
+
+    def start(konto: str) -> StdioServerParameters:
+        return StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "docnode", "mcp", "--db", str(dienst_index), "--an-claude-freigeben",
+                  "--windows-rechte", "--als-benutzer", konto,
+                  "--protokoll", str(tmp_path / f"{konto}.jsonl")],
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"}, cwd=str(tmp_path))
+
+    async def als_clara(client: Client):
+        suche = daten(await client.call_tool(
+            "dokumente_suchen", {"frage": "Gehaltsliste Sommer brutto", "suchart": "volltext"}))
+        assert suche["treffer"][0]["pfad"] == "privat/gehalt.txt"
+        assert not (await client.call_tool("dokument_lesen", {"pfad": "privat/gehalt.txt"})).is_error
+
+    async def als_dora(client: Client):
+        suche = daten(await client.call_tool(
+            "dokumente_suchen", {"frage": "Gehaltsliste Sommer brutto", "suchart": "volltext"}))
+        assert "privat/gehalt.txt" not in [t["pfad"] for t in suche["treffer"]]
+        assert (await client.call_tool("dokument_lesen", {"pfad": "privat/gehalt.txt"})).is_error
+        assert not (await client.call_tool("dokument_lesen", {"pfad": "privat/handbuch.txt"})).is_error
+
+    async def als_fremder(client: Client):
+        suche = daten(await client.call_tool("dokumente_suchen", {"frage": "Wartung", "suchart": "volltext"}))
+        assert suche["treffer"] == []
+
+    mit_client(start("clara"), als_clara)
+    mit_client(start("dora"), als_dora)
+    mit_client(start("fremd"), als_fremder)
+    assert Protokoll(tmp_path / "dora.jsonl").lies()[0]["benutzer"] == "dora"
+    assert main(["mcp", "--db", str(dienst_index), "--an-claude-freigeben", "--als-benutzer", "x"]) == 2
+    assert "--windows-rechte" in capsys.readouterr().err
 
 
 def test_hilfsprozess_ist_vom_netz_gesperrt(dienst_index: Path, monkeypatch):
