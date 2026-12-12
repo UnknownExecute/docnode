@@ -2,6 +2,7 @@
 // unter jeder Adresse läuft, unter der der Dienst sie ausliefert.
 
 import type {
+  Ich,
   Dateifehler, Dokumentfilter, Dokumentliste, Duplikatgruppe, Klassifizierung,
   KlassifizierungNeu, Lenkungsaenderung, Lenkungseintrag, Modus, Quellordner, Stand, Suchantwort, Ueberblick, Verlaufseintrag,
   Verzeichnisse, Vorschaudaten,
@@ -14,6 +15,8 @@ export class Dienstfehler extends Error {
     this.status = status;
   }
 }
+
+export const ABGEMELDET = "docnode-abgemeldet";
 
 async function rufe<T>(pfad: string, optionen?: RequestInit): Promise<T> {
   let antwort: Response;
@@ -29,6 +32,10 @@ async function rufe<T>(pfad: string, optionen?: RequestInit): Promise<T> {
       if (daten && typeof daten.fehler === "string") meldung = daten.fehler;
     } catch {
       // Antwort ohne JSON: allgemeine Meldung behalten
+    }
+    if (antwort.status === 401 && pfad !== "api/anmeldung") {
+      // Sitzung abgelaufen oder beendet: Die Oberfläche zeigt wieder die Anmeldung.
+      window.dispatchEvent(new Event(ABGEMELDET));
     }
     throw new Dienstfehler(meldung, antwort.status);
   }
@@ -138,3 +145,11 @@ export type Exportformat = (typeof EXPORTFORMATE)[number];
 
 export const exportAdresse = (format: Exportformat, ordner?: string | null) =>
   mitAngaben("api/bericht/export", { format, ordner });
+
+// --- Firmenbetrieb: Anmeldung -------------------------------------------------
+export const holeIch = (signal?: AbortSignal) => rufe<Ich>("api/ich", { signal });
+
+export const meldeAn = (name: string, kennwort: string) =>
+  rufe<{ name: string; verwalter: boolean }>("api/anmeldung", schreibend("POST", { name, kennwort }));
+
+export const meldeAb = () => rufe<void>("api/abmeldung", schreibend("POST"));

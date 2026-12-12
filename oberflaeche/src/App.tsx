@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { holeStand, suche } from "./api";
+import { ABGEMELDET, holeStand, meldeAb, suche } from "./api";
 import { Bericht } from "./Bericht";
 import { mehrzahl, statusText } from "./hilfen";
 import { Ordnerlade } from "./Ordnerlade";
 import { Trefferliste } from "./Trefferliste";
 import type { Modus, Stand, Suchantwort } from "./typen";
 import { Vorschau } from "./Vorschau";
+import { useIch } from "./zugang";
 
 const ABFRAGE_MS = 1500;
 const ENTPRELLUNG_MS = 350;
@@ -30,6 +31,9 @@ const BEISPIELE = [
 ];
 
 export function App() {
+  const ich = useIch();
+  // Im Firmenbetrieb verwalten nur Verwalter Ordner und Bericht. Alle anderen suchen.
+  const darfVerwalten = !ich.firmenbetrieb || ich.verwalter;
   const [ansicht, setzeAnsicht] = useState<Ansicht>("suche");
   const [stand, setzeStand] = useState<Stand | null>(null);
   const [dienstWeg, setzeDienstWeg] = useState(false);
@@ -147,7 +151,15 @@ export function App() {
 
   const arbeit = stand?.arbeit;
   const arbeitet = !!arbeit && arbeit.zustand !== "ruht";
-  const keinOrdner = !!stand && stand.ordner.length === 0;
+  const keinOrdner = darfVerwalten && !!stand && stand.ordner.length === 0;
+
+  async function abmelden() {
+    try {
+      await meldeAb();
+    } finally {
+      window.dispatchEvent(new Event(ABGEMELDET));
+    }
+  }
 
   return (
     <div className="seite" onKeyDown={tasteImHauptbereich}>
@@ -155,7 +167,7 @@ export function App() {
         <div className="marke" aria-label="docnode">
           docnode
         </div>
-        <div className="suchart ansichtwahl" role="radiogroup" aria-label="Bereich">
+        <div className="suchart ansichtwahl" role="radiogroup" aria-label="Bereich" hidden={!darfVerwalten}>
           {ANSICHTEN.map((a) => (
             <button
               key={a.ansicht}
@@ -197,16 +209,28 @@ export function App() {
             ))}
           </div>
         </form>
-        <button
-          type="button"
-          className={arbeitet ? "statusknopf arbeitet" : "statusknopf"}
-          aria-haspopup="dialog"
-          title="Ordner und Zustand anzeigen"
-          onClick={() => oeffneLade(false)}
-        >
-          <span className="statuspunkt" aria-hidden="true" />
-          {statusText(stand)}
-        </button>
+        {darfVerwalten && (
+          <button
+            type="button"
+            className={arbeitet ? "statusknopf arbeitet" : "statusknopf"}
+            aria-haspopup="dialog"
+            title="Ordner und Zustand anzeigen"
+            onClick={() => oeffneLade(false)}
+          >
+            <span className="statuspunkt" aria-hidden="true" />
+            {statusText(stand)}
+          </button>
+        )}
+        {ich.firmenbetrieb && (
+          <div className="konto">
+            <span className="konto-name" title={ich.verwalter ? "Verwalter" : "Angemeldet"}>
+              {ich.name}
+            </span>
+            <button type="button" onClick={() => void abmelden()}>
+              Abmelden
+            </button>
+          </div>
+        )}
       </header>
 
       {arbeitet && arbeit && (

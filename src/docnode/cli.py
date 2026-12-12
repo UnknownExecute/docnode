@@ -114,6 +114,10 @@ def _parser() -> argparse.ArgumentParser:
     d.add_argument("--abgleich-sekunden", type=float, default=300.0,
                    help="Abstand des regelmäßigen Abgleichs (Standard 300)")
     d.add_argument("--kein-browser", action="store_true", help="Den Browser nicht selbst öffnen")
+    d.add_argument("--firmenbetrieb", default=None, metavar="DATEI",
+                   help="Phase 3: Dienst für das Firmennetz mit Anmeldung am Verzeichnis und Treffern nach "
+                        "Windows-Rechten. DATEI sind die Einstellungen (TOML, docs/firmenbetrieb.md). "
+                        "--port gilt dann nicht, Adresse und Port stehen in den Einstellungen")
 
     r = befehle.add_parser(
         "rechte-abgleich",
@@ -288,6 +292,8 @@ def _dienst(args) -> int:
             print(fehler, file=sys.stderr)
             dienst.stoppen()
             return 2
+    if args.firmenbetrieb:
+        return _firmenbetrieb(args, dienst)
     dienst.starten()
     adresse = f"http://127.0.0.1:{args.port}"
     print(f"docnode läuft unter {adresse} (beenden mit Strg+C)", flush=True)
@@ -299,6 +305,63 @@ def _dienst(args) -> int:
         uvicorn.run(erzeuge_app(dienst, port=args.port), host="127.0.0.1", port=args.port,
                     log_level="warning")
     finally:
+        dienst.stoppen()
+    return 0
+
+
+def _firmenbetrieb(args, dienst) -> int:
+    """Dienst für das Firmennetz: Anmeldung, Rechte je Benutzer, Rechteabgleich im Hintergrund."""
+    import ipaddress
+
+    import uvicorn
+
+    from . import rechteabgleich
+    from .anmeldung import Zugang, pruefe_am_verzeichnis
+    from .protokoll import Protokoll
+    from .speicher import Speicher
+    from .web import erzeuge_app
+
+    try:
+        auftrag, kennwort_datei = rechteabgleich.lade_einstellungen(args.firmenbetrieb)
+        angaben = rechteabgleich.lade_serverangaben(args.firmenbetrieb)
+        if auftrag.verzeichnis is None:
+            raise rechteabgleich.EinstellungsFehler(
+                "Für den Firmenbetrieb fehlt der Abschnitt [verzeichnis] (Anmeldung der Benutzer).")
+        try:
+            nur_lokal = ipaddress.ip_address(angaben.adresse).is_loopback
+        except ValueError:
+            nur_lokal = angaben.adresse == "localhost"
+        if not nur_lokal and not angaben.tls_zertifikat and not angaben.ohne_tls:
+            raise rechteabgleich.EinstellungsFehler(
+                "Im Firmennetz gehen Kennwörter über die Leitung. Bitte tls_zertifikat und tls_schluessel "
+                "angeben, oder ohne_tls = true setzen, wenn ein Proxy davor verschlüsselt.")
+        kennwort = rechteabgleich.lies_kennwort(kennwort_datei) if angaben.abgleich_minuten > 0 else ""
+    except rechteabgleich.EinstellungsFehler as fehler:
+        print(str(fehler), file=sys.stderr)
+        dienst.stoppen()
+        return 2
+    verzeichnis, domaene = auftrag.verzeichnis, auftrag.domaene
+    db = Path(args.db)
+    zugang = Zugang(
+        Speicher(db, nur_lesen=True, mehrere_threads=True), angaben,
+        lambda name, wort: pruefe_am_verzeichnis(verzeichnis, domaene, name, wort),
+        dienst.merke_verzeichniskonto,
+        protokoll=Protokoll(db.with_name(db.stem + ".protokoll.jsonl")))
+    takt = rechteabgleich.Rechtetakt(db, auftrag, kennwort, angaben.abgleich_minuten)
+    dienst.starten()
+    takt.starten()
+    sicher = bool(angaben.tls_zertifikat)
+    print(f"docnode läuft im Firmenbetrieb unter {'https' if sicher else 'http'}://{angaben.adresse}:"
+          f"{angaben.port} (beenden mit Strg+C). Rechteabgleich "
+          + (f"alle {angaben.abgleich_minuten:g} Minuten." if angaben.abgleich_minuten > 0 else "aus."),
+          flush=True)
+    try:
+        uvicorn.run(erzeuge_app(dienst, port=angaben.port, zugang=zugang, rechtetakt=takt),
+                    host=angaben.adresse, port=angaben.port, log_level="warning",
+                    ssl_certfile=angaben.tls_zertifikat, ssl_keyfile=angaben.tls_schluessel)
+    finally:
+        takt.stoppen()
+        zugang.schliessen()
         dienst.stoppen()
     return 0
 

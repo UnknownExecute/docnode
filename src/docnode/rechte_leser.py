@@ -10,6 +10,10 @@ weder den Index noch eine Datei auf dem Server an.
 Vor der ersten Verbindung sperrt er sich selbst: Erreichbar bleiben nur die im Auftrag
 genannten Server auf ihren Ports (SMB und LDAPS).
 
+Zweite Aufgabe: die Anmeldung eines Benutzers prüfen (Auftrag mit `"art": "anmeldung"`,
+Kennwort des Benutzers in derselben Umgebungsvariable). Der Prozess meldet sich mit Name
+und Kennwort am Verzeichnis an und antwortet mit `konto` (samt Gruppen) oder `abgelehnt`.
+
 Zeilen der Ausgabe (`art`):
 - `pfad`: Rechte eines Pfads (`kennung`, `pfad`, `daten` als Base64)
 - `freigaberechte`: Rechte der Freigabe selbst (`kennung`, `daten`)
@@ -25,12 +29,15 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sys
 
 from . import netzsperre
 from .typen import Abgleichsauftrag, Freigabequelle, Verzeichnisquelle
 
 KENNWORT_VARIABLE = "DOCNODE_DIENSTKONTO_KENNWORT"
+# Anmeldenamen von Benutzern: keine Zeichen, die in LDAP oder im Anmeldenamen etwas anderes bedeuten.
+NAME_ERLAUBT = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 def auftrag_aus_json(daten: dict) -> Abgleichsauftrag:
@@ -140,10 +147,68 @@ def _lies_konten(auftrag: Abgleichsauftrag, kennwort: str) -> None:
             pass
 
 
+def _pruefe_anmeldung(daten: dict, kennwort: str) -> int:
+    """Prüft Name und Kennwort eines Benutzers durch eine Anmeldung am Verzeichnis (LDAPS)
+    und liest dabei gleich seine Gruppen. Ausgabe: eine Zeile `konto` oder `abgelehnt`."""
+    from ldap3.core.exceptions import LDAPBindError, LDAPException
+
+    from . import verzeichnis_ldap
+
+    name = str(daten["name"])
+    quelle = Verzeichnisquelle(**{**daten["verzeichnis"], "konten": (), "zusatz_sids": tuple(
+        daten["verzeichnis"].get("zusatz_sids", ()))})
+    if not NAME_ERLAUBT.fullmatch(name) or not kennwort:
+        # Ein leeres Kennwort wäre für LDAP eine anonyme Anmeldung, die immer gelingt.
+        _melde(art="abgelehnt")
+        return 0
+    netzsperre.sperren(netzsperre.loese_auf({quelle.server: {quelle.port}}))
+    try:
+        verzeichnis = verzeichnis_ldap.Verzeichnis(
+            quelle.server, f"{name}@{daten['domaene']}", kennwort, quelle.basis,
+            zertifikat_pruefen=quelle.zertifikat_pruefen, ca_datei=quelle.ca_datei,
+            zusatz_sids=quelle.zusatz_sids, port=quelle.port)
+    except LDAPBindError:
+        _melde(art="abgelehnt")
+        return 0
+    except (LDAPException, OSError) as fehler:
+        _melde(art="fehler", bereich="verzeichnis",
+               meldung=f"Verzeichnis {quelle.server} nicht erreichbar ({_kurz(fehler)})")
+        return 0
+    try:
+        # Sicher ist sicher: Die Verbindung muss wirklich als dieses Konto angemeldet sein.
+        wer = verzeichnis.eigene_anmeldung()
+        gefunden = verzeichnis.benutzer(name) if wer and wer.lower() == name.lower() else None
+        if gefunden is None or not gefunden[1]:
+            _melde(art="abgelehnt")
+        else:
+            benutzer = gefunden[0]
+            _melde(art="konto", name=benutzer.name, sid=benutzer.sid, gruppen=list(benutzer.gruppen),
+                   aktiv=True)
+    except (LDAPException, OSError, KeyError, IndexError) as fehler:
+        _melde(art="fehler", bereich="verzeichnis", meldung=f"Lesen abgebrochen ({_kurz(fehler)})")
+    finally:
+        try:
+            verzeichnis.schliessen()
+        except Exception:
+            pass
+    return 0
+
+
 def main() -> int:
     kennwort = os.environ.pop(KENNWORT_VARIABLE, "")
     try:
-        auftrag = auftrag_aus_json(json.load(sys.stdin))
+        daten = json.load(sys.stdin)
+        if isinstance(daten, dict) and daten.get("art") == "anmeldung":
+            try:
+                import ldap3  # noqa: F401
+            except ImportError:
+                print('Für die Anmeldung fehlt die Bibliothek ldap3. Installieren mit: '
+                      'uv pip install -e ".[domaene]"', file=sys.stderr)
+                return 3
+            code = _pruefe_anmeldung(daten, kennwort)
+            sys.stdout.flush()
+            return code
+        auftrag = auftrag_aus_json(daten)
     except (ValueError, KeyError, TypeError) as fehler:
         print(f"Auftrag nicht lesbar: {fehler}", file=sys.stderr)
         return 2

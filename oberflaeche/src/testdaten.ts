@@ -218,7 +218,9 @@ export function mockeDienst(antworten: Record<string, unknown>) {
     if (schluessel === undefined) {
       return new Response(JSON.stringify({ fehler: "Unbekannter Aufruf" }), { status: 404 });
     }
-    const daten = antworten[schluessel];
+    // Eine Funktion als Antwort wird bei jedem Aufruf neu gefragt (für Abläufe wie die Anmeldung).
+    const roh = antworten[schluessel];
+    const daten = typeof roh === "function" ? (roh as () => unknown)() : roh;
     if (daten === null) return new Response(null, { status: 204 });
     if (daten instanceof Response) return daten.clone();
     return new Response(JSON.stringify(daten), {

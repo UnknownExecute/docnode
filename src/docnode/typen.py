@@ -210,6 +210,32 @@ class Abgleichsauftrag:
     verzeichnis: Verzeichnisquelle | None = None
 
 
+@dataclass(frozen=True)
+class Serverangaben:
+    """Einstellungen des Firmenbetriebs (`docnode dienst --firmenbetrieb`)."""
+
+    adresse: str = "127.0.0.1"  # worauf der Dienst lauscht
+    port: int = 8443
+    tls_zertifikat: str | None = None
+    tls_schluessel: str | None = None
+    ohne_tls: bool = False  # nur hinter einem Proxy, der selbst verschlüsselt
+    rechner_namen: tuple[str, ...] = ()  # Namen, unter denen die Benutzer den Dienst aufrufen
+    verwalter: tuple[str, ...] = ()  # Anmeldenamen mit Verwaltungsrechten in docnode
+    verwalter_gruppen: tuple[str, ...] = ()  # SIDs von Gruppen mit Verwaltungsrechten
+    abgleich_minuten: float = 15.0  # Abstand des Rechteabgleichs, 0 schaltet ihn aus
+    hoechstalter_stunden: float = 24.0  # ältere Rechte gelten nicht mehr
+    sitzung_stunden: float = 10.0
+
+
+@dataclass(frozen=True)
+class Sitzung:
+    """Ein angemeldeter Benutzer im Firmenbetrieb."""
+
+    benutzer: Benutzer
+    verwalter: bool
+    bis: float  # Zeitpunkt, zu dem die Sitzung endet
+
+
 @dataclass
 class Abgleichsergebnis:
     """Was ein Rechteabgleich in den Index geschrieben hat."""

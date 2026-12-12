@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +23,7 @@ from .quellen import QuellenFehler
 from .rechte import angemeldeter_benutzer
 from .speicher import Bereich, Speicher
 from .suche import MODI, suche_dokumente
-from .typen import Quellordner
+from .typen import Benutzer, Quellordner
 from .waechter import Waechter
 
 STAPEL = 8
@@ -379,7 +380,10 @@ class Dienst:
             return [{"pfad": pfad, "fehler": fehler} for pfad, fehler in self._speicher.fehlerliste()]
 
     # --- Suche und Vorschau ------------------------------------------------
-    def suche(self, frage: str, modus: str = "hybrid", k: int = 20) -> dict:
+    def suche(self, frage: str, modus: str = "hybrid", k: int = 20, *,
+              erlaubt: Callable[[str], bool] | None = None) -> dict:
+        """`erlaubt(pfad)` filtert im Firmenbetrieb nach den Rechten des Benutzers,
+        und zwar vor der Rangfolge."""
         frage = frage.strip()
         if not frage:
             raise ValueError("Bitte einen Suchbegriff eingeben.")
@@ -403,7 +407,7 @@ class Dienst:
                 hinweis = ("Das Modell lädt noch, die Bedeutungssuche ist gleich bereit."
                            if modell == "laedt" else "Das Modell fehlt, die Bedeutungssuche geht nicht.")
         with self._db_sperre:
-            treffer = suche_dokumente(self._speicher, einbetter, frage, k=k, modus=modus)
+            treffer = suche_dokumente(self._speicher, einbetter, frage, k=k, modus=modus, erlaubt=erlaubt)
             eintraege = self._speicher.datei_eintraege([t.rel_pfad for t in treffer])
         ergebnis = []
         for t in treffer:
@@ -606,6 +610,15 @@ class Dienst:
         return [{"ziel": e.ziel, "pfad": e.pfad, "stufe": e.stufe, "von": e.von, "am": e.am,
                  "vorschlag": e.vorschlag, "anmerkung": e.anmerkung, "herkunft": e.herkunft}
                 for e in verlauf]
+
+    def merke_verzeichniskonto(self, benutzer: Benutzer) -> None:
+        """Ein bei der Anmeldung frisch gelesenes Konto in den Index schreiben."""
+        with self._db_sperre:
+            self._speicher.setze_verzeichniskonto(benutzer, True, time.time())
+
+    def rechteuebersicht(self) -> dict:
+        with self._db_sperre:
+            return self._speicher.rechteuebersicht()
 
     def datei_pfad(self, pfad: str) -> Path | None:
         """Der Ort der Originaldatei, aber nur für Dateien, die im Index stehen

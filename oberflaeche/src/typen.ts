@@ -291,3 +291,11 @@ export interface Lenkungseintrag {
   herkunft: string;
   anmerkung: string;
 }
+
+// Wer vor der Oberfläche sitzt. Am Einzelplatz gibt es keine Anmeldung, und alles ist erlaubt.
+export interface Ich {
+  firmenbetrieb: boolean;
+  angemeldet: boolean;
+  name: string | null;
+  verwalter: boolean;
+}

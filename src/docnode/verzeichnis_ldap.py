@@ -37,6 +37,13 @@ class Verzeichnis:
         self._basis = basis
         self._zusatz = tuple(zusatz_sids)
 
+    def eigene_anmeldung(self) -> str | None:
+        """Der Anmeldename des Kontos, als das diese Verbindung angemeldet ist."""
+        wer = self._ldap.extend.standard.who_am_i() or ""
+        # Active Directory antwortet mit "u:DOMÄNE\\name"
+        name = wer.split(":", 1)[-1].rsplit("\\", 1)[-1].strip()
+        return name or None
+
     def schliessen(self) -> None:
         self._ldap.unbind()
 
