@@ -1,4 +1,4 @@
-"""Kommandozeile: docnode modell-laden | indexieren | suchen | auswerten | dienst."""
+"""Kommandozeile: docnode modell-laden | indexieren | suchen | auswerten | dienst | mcp."""
 
 from __future__ import annotations
 
@@ -63,7 +63,76 @@ def _parser() -> argparse.ArgumentParser:
     d.add_argument("--abgleich-sekunden", type=float, default=300.0,
                    help="Abstand des regelmäßigen Abgleichs (Standard 300)")
     d.add_argument("--kein-browser", action="store_true", help="Den Browser nicht selbst öffnen")
+
+    c = befehle.add_parser(
+        "mcp", help="Claude-Anbindung: Index als MCP-Server für Claude Desktop (sendet "
+                    "Trefferinhalte an Anthropic, deshalb nur mit --an-claude-freigeben)")
+    c.add_argument("--db", default=STANDARD_DIENST_DB)
+    c.add_argument("--an-claude-freigeben", action="store_true",
+                   help="Pflicht: bestätigt, dass Suchtreffer und gelesene Dokumenttexte "
+                        "an Claude und damit an Anthropic gehen")
+    c.add_argument("--ordner", action="append", default=[], metavar="KENNUNG",
+                   help="Nur diese Quellordner freigeben (mehrfach möglich). Standard: alle im Index")
+    c.add_argument("--protokoll", default=None, metavar="DATEI",
+                   help="Protokoll der Abfragen (Standard: neben dem Index)")
     return p
+
+
+FREIGABE_FEHLT = """\
+Die Claude-Anbindung ist ausgeschaltet.
+
+Mit ihr kann Claude in den indexierten Dokumenten suchen und lesen. Alles, was Claude dabei
+als Treffer oder Dokumenttext bekommt, wird an Anthropic übertragen und verlässt den Rechner.
+docnode selbst baut weiterhin keine Verbindung nach außen auf.
+
+Einschalten: docnode mcp --an-claude-freigeben
+Einschränken auf einzelne Ordner: zusätzlich --ordner KENNUNG
+Anleitung: docs/claude_anbindung.md"""
+
+
+def _mcp(args) -> int:
+    """Startet den MCP-Server auf Standardein- und -ausgabe. Meldungen gehen nach stderr,
+    weil auf der Standardausgabe nur das Protokoll stehen darf."""
+    if not args.an_claude_freigeben:
+        print(FREIGABE_FEHLT, file=sys.stderr)
+        return 2
+    try:
+        import mcp  # noqa: F401
+    except ImportError:
+        print('Für die Claude-Anbindung fehlt die Bibliothek mcp. '
+              'Installieren mit: uv pip install -e ".[claude]"', file=sys.stderr)
+        return 2
+    from .auskunft import Auskunft
+    from .mcp_server import erzeuge_server
+    from .protokoll import Protokoll, standardpfad
+    from .rechte import OrdnerFreigabe, angemeldeter_benutzer
+
+    if not Path(args.db).is_file():
+        print(f"Index {args.db} nicht gefunden. Zuerst `docnode dienst` oder "
+              "`docnode indexieren` ausführen.", file=sys.stderr)
+        return 2
+    protokoll = Protokoll(args.protokoll or standardpfad(args.db))
+    auskunft = Auskunft(args.db, rechte=OrdnerFreigabe(args.ordner or None), protokoll=protokoll)
+    unbekannt = sorted(set(args.ordner) - set(auskunft.ordner_kennungen()))
+    if unbekannt:
+        print(f"Unbekannte Ordner: {', '.join(unbekannt)}. Im Index stehen: "
+              f"{', '.join(auskunft.ordner_kennungen()) or 'keine Quellordner mit Kennung'}.",
+              file=sys.stderr)
+        auskunft.schliessen()
+        return 2
+    benutzer = angemeldeter_benutzer()
+    print(f"docnode: Claude-Anbindung aktiv für {benutzer.name}. Freigegeben: "
+          f"{', '.join(args.ordner) if args.ordner else 'alle Ordner im Index'}. "
+          f"Treffer und gelesene Texte gehen an Anthropic. Protokoll: {protokoll.pfad}",
+          file=sys.stderr, flush=True)
+    auskunft.starten()
+    try:
+        erzeuge_server(auskunft, lambda: benutzer).run("stdio")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        auskunft.schliessen()
+    return 0
 
 
 def _dienst(args) -> int:
@@ -132,6 +201,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.befehl == "dienst":
         return _dienst(args)
+
+    if args.befehl == "mcp":
+        return _mcp(args)
 
     if args.befehl == "indexieren":
         from .pipeline import indexiere, pruefe_trennung

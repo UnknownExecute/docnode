@@ -24,9 +24,11 @@ modell = ["sentence-transformers>=3", "huggingface_hub>=0.25"]
 cloud = ["anthropic>=2.20"]
 # Tests und Erzeugung des synthetischen Korpus
 dev = ["pytest>=8", "reportlab>=4", "pillow>=10", "img2pdf>=0.5",
-       "fastapi>=0.115", "uvicorn>=0.30", "watchdog>=4", "httpx>=0.27"]
+       "fastapi>=0.115", "uvicorn>=0.30", "watchdog>=4", "httpx>=0.27", "mcp>=2,<3"]
 # Lokaler Dienst mit Web-Oberfläche (`docnode dienst`)
 dienst = ["fastapi>=0.115", "uvicorn>=0.30", "watchdog>=4"]
+# Claude-Anbindung (`docnode mcp`): Index als MCP-Server für Claude Desktop
+claude = ["mcp>=2,<3"]
 
 [project.scripts]
 docnode = "docnode.cli:main"
@@ -43,4 +45,5 @@ markers = [
     "ocr: braucht tesseract und ocrmypdf",
     "cloud: braucht die Bibliothek anthropic (kein Schlüssel, kein Internet)",
     "modell: braucht das lokal abgelegte Modell BGE-M3",
+    "mcp: braucht die Bibliothek mcp (Claude-Anbindung)",
 ]

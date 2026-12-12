@@ -97,3 +97,31 @@ def korpus(tmp_path: Path) -> Path:
                                       encoding="utf-8")
     (ordner / "programm.exe").write_bytes(b"MZ")
     return ordner
+
+
+@pytest.fixture
+def dienst_index(korpus: Path, tmp_path: Path) -> Path:
+    """Fertiger Index des Dienstes mit zwei Quellordnern (`korpus` und `privat`),
+    gebaut mit dem Hash-Einbetter. Der Dienst ist wieder beendet."""
+    from docnode.dienst import Dienst
+
+    privat = tmp_path / "privat"
+    privat.mkdir()
+    (privat / "gehalt.txt").write_text(
+        "Gehaltsliste 2024, vertraulich.\nFrau Sommer erhält 4.100 Euro brutto im Monat.",
+        encoding="utf-8")
+    absaetze = [f"Absatz {n}: Die Wartung der Lüftungsanlage Nummer {n} erfolgt jährlich "
+                f"durch den Fachbetrieb und wird im Wartungsbuch vermerkt. " * 4
+                for n in range(1, 41)]
+    (privat / "handbuch.txt").write_text("\n\n".join(absaetze), encoding="utf-8")
+    db = tmp_path / "index" / "dienst.db"
+    dienst = Dienst(db, einbetter_name="hash", mit_ocr=False, ueberwachung=False,
+                    abgleich_sekunden=3600)
+    dienst.starten()
+    try:
+        dienst.ordner_hinzufuegen(str(korpus))
+        dienst.ordner_hinzufuegen(str(privat))
+        assert dienst.warte_bis_ruhig(60)
+    finally:
+        dienst.stoppen()
+    return db

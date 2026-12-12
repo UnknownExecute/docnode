@@ -2,7 +2,7 @@
 
 Lokale Dokumentensuche für KMU. Stand: Phase 1 (lokaler Dienst mit Web-Oberfläche für den
 Einzelplatz) auf der Pipeline aus Phase 0. Umfang und Aufbau stehen in `docs/architektur.md`,
-die HTTP-Schnittstelle in `docs/schnittstelle.md`.
+die HTTP-Schnittstelle in `docs/schnittstelle.md`, die Claude-Anbindung in `docs/claude_anbindung.md`.
 
 ## Feste Regeln
 
@@ -18,6 +18,9 @@ die HTTP-Schnittstelle in `docs/schnittstelle.md`.
    Verbindungen auf dem eigenen Rechner (Loopback) sind kein Netzwerkzugriff in diesem Sinn:
    Der Dienst lauscht nur auf 127.0.0.1, und die Oberfläche lädt nichts von außen
    (keine CDN-Skripte, keine fremden Schriften).
+   Die Claude-Anbindung (`docnode mcp`) ist kein Netzwerkzugriff von docnode, der Prozess bleibt
+   gesperrt. Aber ihre Antworten gehen über Claude an Anthropic. Sie startet deshalb nur mit
+   `--an-claude-freigeben`, ist kein Teil des Dienstes und öffnet den Index nur lesend.
 3. **Python, jede Stufe als eigenes Modul mit Tests.** Neue Funktion heißt neuer Test.
 4. **Die Module reden nur über die Typen in `src/docnode/typen.py` miteinander.**
    SQL steht ausschließlich in `speicher.py`.
@@ -33,6 +36,7 @@ uv venv --python 3.12 .venv && . .venv/bin/activate
 uv pip install -e ".[dev]"            # ohne Modell
 uv pip install -e ".[dev,modell]"     # mit BGE-M3 (zieht PyTorch nach); dev enthält die Dienst-Pakete
 uv pip install -e ".[dev,cloud]"      # mit Anthropic-Bibliothek für --ocr-quelle claude
+# dev enthält auch die Bibliothek mcp für die Claude-Anbindung (allein: ".[claude]")
 # Systempakete: tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng ghostscript
 
 pytest -q                             # alle Tests (OCR-Tests überspringen sich ohne Tesseract)
@@ -47,6 +51,9 @@ docnode auswerten --fragen fragen.csv --bericht docs/messung.md
 docnode dienst --ordner testdaten/korpus
 cd oberflaeche && npm ci && npm run build   # Oberfläche neu bauen (Ausgabe: src/docnode/web_statisch/)
 cd oberflaeche && npm test                  # Tests der Oberfläche
+
+# Claude-Anbindung (MCP über stdin/stdout, standardmäßig aus; Anleitung in docs/claude_anbindung.md)
+docnode mcp --db index/dienst.db --an-claude-freigeben [--ordner KENNUNG]
 
 # Synthetischer Korpus (liegt fertig unter testdaten/)
 python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
@@ -67,4 +74,8 @@ docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichn
   Der Durchsatz der OCR ist deshalb die vergangene Zeit (`ocr_wand_sekunden`), nicht die Summe je Datei.
 - Cloud-OCR: Die Tests in `tests/test_ocr_claude.py` laufen ohne Schlüssel gegen einen Ersatzserver
   auf 127.0.0.1. Welche Dateien an die API gingen, steht in `dateien.ocr_quelle`.
+- Claude-Anbindung: `mcp_server.py` übersetzt nur nach MCP. Jede Abfrage geht mit einem `Benutzer`
+  durch `auskunft.py`, die `Rechtepruefung` (`rechte.py`) und das Protokoll. Neue Wege von außen
+  an den Index (HTTP mit Anmeldung, weitere Werkzeuge) gehen ebenfalls über `Auskunft`, nie direkt
+  an `Speicher`. Auf der Standardausgabe von `docnode mcp` darf nur das Protokoll stehen.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

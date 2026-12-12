@@ -101,3 +101,16 @@ class OcrErgebnis:
     ocr_seiten: int = 0
     sekunden: float = 0.0
     fehler: str | None = None
+
+
+@dataclass(frozen=True)
+class Benutzer:
+    """Wer eine Abfrage stellt. Am Einzelplatz der am Rechner angemeldete Benutzer.
+
+    Im domänenweiten Betrieb (Phase 3) kommen Name und Gruppen aus der Anmeldung
+    an der Domäne. Jede Abfrage von außen (Claude-Anbindung) trägt einen Benutzer,
+    damit sie nach dessen Dateirechten gefiltert und ihm zugeordnet werden kann."""
+
+    name: str
+    gruppen: tuple[str, ...] = ()
+    herkunft: str = "einzelplatz"  # später 'domaene'

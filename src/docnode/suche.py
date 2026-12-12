@@ -4,6 +4,7 @@ mit Reciprocal Rank Fusion (RRF)."""
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from .einbettung import Einbetter
 from .speicher import Speicher
@@ -52,8 +53,12 @@ def suche(
     k: int = 10,
     modus: str = "hybrid",
     kandidaten: int = 60,
+    erlaubt: Callable[[str], bool] | None = None,
 ) -> list[Treffer]:
-    """Gibt die besten k Abschnitte zurück."""
+    """Gibt die besten k Abschnitte zurück.
+
+    `erlaubt` bekommt einen Indexpfad und sagt, ob die Datei in die Rangfolge darf
+    (Rechteprüfung). Gefiltert wird vor der Rangfusion."""
     if modus not in MODI:
         raise ValueError(f"Unbekannter Modus: {modus}")
     kandidaten = max(kandidaten, k)
@@ -63,6 +68,10 @@ def suche(
     if modus in ("hybrid", "vektor") and einbetter is not None and speicher.dimension:
         vektor = einbetter.einbetten([frage])[0]
         listen["vektor"] = [i for i, _ in speicher.vektor_suche(vektor, kandidaten)]
+    if erlaubt is not None:
+        pfade = speicher.abschnitte(sorted({i for ids in listen.values() for i in ids}))
+        listen = {name: [i for i in ids if i in pfade and erlaubt(pfade[i][0])]
+                  for name, ids in listen.items()}
 
     punkte: dict[int, float] = {}
     quellen: dict[int, dict[str, int]] = {}
@@ -87,6 +96,7 @@ def suche_dokumente(
     modus: str = "hybrid",
     gewichte: dict[str, float] | None = None,
     tiefe: int = FUSIONSTIEFE,
+    erlaubt: Callable[[str], bool] | None = None,
 ) -> list[Treffer]:
     """Die besten k Dokumente, je Dokument mit seiner besten Fundstelle.
 
@@ -97,6 +107,9 @@ def suche_dokumente(
     Bei gleichem Gewicht und langen Listen schlägt ein Dokument, das in beiden
     Listen mittelmäßig steht, den klaren ersten Platz der Vektorsuche
     (gemessen in docs/messung_synthetisch_bge-m3.md).
+
+    `erlaubt` bekommt einen Indexpfad und sagt, ob die Datei in die Rangfolge darf
+    (Rechteprüfung). Nicht erlaubte Dateien zählen nicht mit, auch nicht beim Rang.
     """
     if modus not in MODI:
         raise ValueError(f"Unbekannter Modus: {modus}")
@@ -123,6 +136,8 @@ def suche_dokumente(
                 continue
             pfad = daten[abschnitt_id][0]
             if pfad in gesehen:
+                continue
+            if erlaubt is not None and not erlaubt(pfad):
                 continue
             gesehen.add(pfad)
             rang += 1
