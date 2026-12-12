@@ -459,3 +459,42 @@ class Bericht:
     verlauf: list[Einstufung] = field(default_factory=list)  # Entscheidungen, neueste zuerst
     lenkungsverlauf: list[Lenkung] = field(default_factory=list)
     kennzeichnung_daten: str = ""  # z. B. "synthetischer Korpus"
+
+
+@dataclass(frozen=True)
+class Fundstelle:
+    """Ein Abschnitt, den der Assistent dem Sprachmodell als Grundlage gibt. Die Nummer
+    ist die, mit der das Modell die Stelle in seiner Antwort belegt ([1], [2], ...)."""
+
+    nummer: int
+    pfad: str  # Indexpfad
+    seite: int
+    text: str
+    abschnitt_id: int = 0
+    seitenwort: str | None = "Seite"  # None: Dateiart ohne Seitenzählung
+
+
+@dataclass
+class Antwort:
+    """Antwort des Assistenten auf eine Frage.
+
+    `vorgelegt` sind die Fundstellen, die das Sprachmodell bekommen hat, `quellen` nur
+    die davon, auf die sich der Text mit [n] beruft. `belegt` ist falsch, wenn der Text
+    keine gültige Quelle nennt. `zurueckgehalten` zählt, wie viele Fundstellen wegen
+    ihrer Stufe nicht an ein Cloud-Modell gegangen sind."""
+
+    frage: str
+    text: str
+    quellen: list[Fundstelle] = field(default_factory=list)
+    belegt: bool = False
+    gefunden: bool = True  # falsch: In den Fundstellen steht dazu nichts
+    ort: str = "lokal"  # 'lokal' oder 'claude': wo das Sprachmodell läuft
+    modell: str = ""
+    vorgelegt: list[Fundstelle] = field(default_factory=list)
+    zurueckgehalten: int = 0
+    hinweise: list[str] = field(default_factory=list)
+    sekunden: float = 0.0
+
+    @property
+    def gelesen(self) -> int:
+        return len(self.vorgelegt)

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ABGEMELDET, holeStand, meldeAb, suche } from "./api";
+import { Antwort } from "./Antwort";
 import { Bericht } from "./Bericht";
 import { Verwaltung } from "./Verwaltung";
 import { mehrzahl, statusText } from "./hilfen";
 import { Ordnerlade } from "./Ordnerlade";
 import { Trefferliste } from "./Trefferliste";
-import type { Modus, Stand, Suchantwort } from "./typen";
+import type { Antwortquelle, Modus, Stand, Suchantwort, Treffer } from "./typen";
 import { Vorschau } from "./Vorschau";
 import { useIch } from "./zugang";
 
@@ -46,6 +47,8 @@ export function App() {
   const [suchfehler, setzeSuchfehler] = useState<string | null>(null);
   const [sucht, setzeSucht] = useState(false);
   const [gewaehlt, setzeGewaehlt] = useState<string | null>(null); // Indexpfad
+  // Quelle aus der Antwort des Assistenten, die gerade in der Vorschau steht
+  const [quelle, setzeQuelle] = useState<Treffer | null>(null);
   const [ladeOffen, setzeLadeOffen] = useState(false);
   const [wahlOffen, setzeWahlOffen] = useState(false);
   const suchfeld = useRef<HTMLInputElement>(null);
@@ -75,6 +78,7 @@ export function App() {
   const abschnitte = stand?.index.abschnitte ?? null;
   const letzteSuche = useRef("");
   useEffect(() => {
+    setzeQuelle(null);
     if (!frage) {
       setzeAntwort(null);
       setzeSuchfehler(null);
@@ -118,7 +122,21 @@ export function App() {
   // --- Tastatur ----------------------------------------------------------------
   const treffer = antwort?.treffer ?? [];
   const nummer = Math.max(0, treffer.findIndex((t) => t.pfad === gewaehlt));
-  const aktuell = treffer[nummer];
+  const aktuell = quelle ?? treffer[nummer];
+
+  function zeigeQuelle(q: Antwortquelle) {
+    const bekannt = treffer.find((t) => t.pfad === q.pfad);
+    if (bekannt) setzeGewaehlt(q.pfad);
+    // Die Vorschau springt zur belegten Stelle, auch wenn die Trefferliste eine andere zeigt.
+    setzeQuelle({
+      ...(bekannt ?? {
+        ordner: q.pfad.split("/")[0], rel_pfad: q.pfad.split("/").slice(1).join("/"), art: "",
+        seiten: 0, ausschnitt: q.auszug, marken: [], quellen: {}, groesse: 0, geaendert: 0,
+        textquelle: "text" as const,
+      }),
+      pfad: q.pfad, name: q.name, seite: q.seite, seitenwort: q.seitenwort, abschnitt_id: q.abschnitt_id,
+    });
+  }
 
   function tasteImHauptbereich(ereignis: KeyboardEvent) {
     if (ansicht !== "suche" || ladeOffen || treffer.length === 0) return;
@@ -128,6 +146,7 @@ export function App() {
     if (ziel.closest(".vorschau")) return;
     ereignis.preventDefault();
     const neu = Math.min(treffer.length - 1, Math.max(0, nummer + (ereignis.key === "ArrowDown" ? 1 : -1)));
+    setzeQuelle(null);
     setzeGewaehlt(treffer[neu].pfad);
   }
 
@@ -310,6 +329,9 @@ export function App() {
                     ? `${mehrzahl(treffer.length, "Treffer", "Treffer")} · ${antwort.dauer_ms} ms`
                     : ""}
               </div>
+              {stand?.assistent && stand.assistent.ort !== "aus" && (
+                <Antwort frage={frage} assistent={stand.assistent} waehle={zeigeQuelle} />
+              )}
               {antwort?.hinweis && <p className="meldung hinweis">{antwort.hinweis}</p>}
               {suchfehler && (
                 <p className="meldung fehler" role="alert">
@@ -331,7 +353,10 @@ export function App() {
               <Trefferliste
                 treffer={treffer}
                 gewaehlt={nummer}
-                waehle={(n) => setzeGewaehlt(treffer[n].pfad)}
+                waehle={(n) => {
+                  setzeQuelle(null);
+                  setzeGewaehlt(treffer[n].pfad);
+                }}
               />
             </div>
             <div className="spalte-vorschau">

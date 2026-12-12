@@ -16,17 +16,27 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, abgleich, analyse, bericht, einstufung, klassifizierung, lenkung, ocr, personendaten, quellen, vorschau
+from . import __version__, abgleich, analyse, assistent, bericht, einstufung, klassifizierung, lenkung, ocr, personendaten, quellen, vorschau
 from .einbettung import STANDARD_MODELLPFAD, BgeM3Einbetter, Einbetter, HashEinbetter, erzeuge_einbetter
 from .pipeline import indexiere
 from .quellen import QuellenFehler
 from .rechte import angemeldeter_benutzer
 from .speicher import Bereich, Speicher
+from .protokoll import Protokoll, standardpfad
+from .sprachmodell import Sprachmodell
 from .suche import MODI, suche_dokumente
-from .typen import Benutzer, Quellordner
+from .typen import Benutzer, Fundstelle, Quellordner
 from .waechter import Waechter
 
 STAPEL = 8
+
+
+class AssistentAus(RuntimeError):
+    """Der Assistent ist nicht eingeschaltet."""
+
+
+class AssistentBeschaeftigt(RuntimeError):
+    """Das Sprachmodell arbeitet noch an anderen Fragen."""
 
 
 class OrdnerInArbeit(RuntimeError):
@@ -103,7 +113,11 @@ class Dienst:
         abgleich_sekunden: float = 300.0,
         ueberwachung: bool = True,
         entprellen: float = 2.0,
+        sprachmodell: Sprachmodell | None = None,
+        cloud_stufen: tuple[str, ...] | list[str] = (),
     ):
+        """`sprachmodell` schaltet den Assistenten ein (Standard: aus). `cloud_stufen` nennt
+        die Stufen (Name oder Kennung), deren Dokumente an ein Cloud-Modell gehen dürfen."""
         if einbetter_name not in _DIMENSIONEN:
             raise ValueError(f"Unbekannter Einbetter: {einbetter_name}")
         self.db_pfad = str(db_pfad)
@@ -122,6 +136,15 @@ class Dienst:
             modellpfad=str(self.modellpfad.resolve()) if einbetter_name == "bge-m3" else None,
             mehrere_threads=True,
         )
+
+        # Assistent: standardmäßig aus. Ein lokales Modell rechnet eine Frage nach der anderen.
+        self._sprachmodell = sprachmodell
+        self._cloud_stufen = einstufung.cloud_stufen(self._speicher, list(cloud_stufen))
+        self._assistent_plaetze = threading.BoundedSemaphore(
+            1 if sprachmodell is None or sprachmodell.ort == "lokal" else 4)
+        self.assistent_wartezeit = 120.0
+        # Was an ein Cloud-Modell geht, steht immer in diesem Protokoll neben dem Index.
+        self._cloud_protokoll = Protokoll(standardpfad(self.db_pfad))
 
         self._lage = threading.Condition()  # schützt alles Folgende
         self._modell_zustand = "aus" if einbetter_name == "keiner" else "laedt"
@@ -373,23 +396,27 @@ class Dienst:
             "index": {k: int(statistik[k]) for k in ("dateien", "seiten", "abschnitte", "fehler")},
             "arbeit": arbeit,
             "ordner": self.ordner_liste(),
+            "assistent": self.assistent_stand(),
         }
+
+    def assistent_stand(self) -> dict:
+        """`ort` ist 'aus', 'lokal' oder 'claude'. Bei 'claude' verlassen Frage und
+        Fundstellen der freigegebenen Stufen das Haus."""
+        if self._sprachmodell is None:
+            return {"ort": "aus", "modell": None, "cloud_stufen": []}
+        with self._db_sperre:
+            schema = klassifizierung.lies(self._speicher)
+        return {"ort": self._sprachmodell.ort, "modell": self._sprachmodell.name,
+                "cloud_stufen": [schema.name(k) for k in self._cloud_stufen]
+                if self._sprachmodell.ort != "lokal" else []}
 
     def fehlerliste(self) -> list[dict]:
         with self._db_sperre:
             return [{"pfad": pfad, "fehler": fehler} for pfad, fehler in self._speicher.fehlerliste()]
 
     # --- Suche und Vorschau ------------------------------------------------
-    def suche(self, frage: str, modus: str = "hybrid", k: int = 20, *,
-              erlaubt: Callable[[str], bool] | None = None) -> dict:
-        """`erlaubt(pfad)` filtert im Firmenbetrieb nach den Rechten des Benutzers,
-        und zwar vor der Rangfolge."""
-        frage = frage.strip()
-        if not frage:
-            raise ValueError("Bitte einen Suchbegriff eingeben.")
-        if modus not in MODI:
-            raise ValueError(f"Unbekannte Suchart: {modus}")
-        beginn = time.perf_counter()
+    def _frage_einbetter(self, frage: str, modus: str):
+        """Der Vektor der Frage als Einbetter für die Suche, mit Hinweis, falls das Modell fehlt."""
         with self._lage:
             modell, tor = self._modell_zustand, self._tor
         hinweis = None
@@ -406,6 +433,19 @@ class Dienst:
             if einbetter is None and modus == "vektor" and modell in ("laedt", "fehlt"):
                 hinweis = ("Das Modell lädt noch, die Bedeutungssuche ist gleich bereit."
                            if modell == "laedt" else "Das Modell fehlt, die Bedeutungssuche geht nicht.")
+        return einbetter, hinweis
+
+    def suche(self, frage: str, modus: str = "hybrid", k: int = 20, *,
+              erlaubt: Callable[[str], bool] | None = None) -> dict:
+        """`erlaubt(pfad)` filtert im Firmenbetrieb nach den Rechten des Benutzers,
+        und zwar vor der Rangfolge."""
+        frage = frage.strip()
+        if not frage:
+            raise ValueError("Bitte einen Suchbegriff eingeben.")
+        if modus not in MODI:
+            raise ValueError(f"Unbekannte Suchart: {modus}")
+        beginn = time.perf_counter()
+        einbetter, hinweis = self._frage_einbetter(frage, modus)
         with self._db_sperre:
             treffer = suche_dokumente(self._speicher, einbetter, frage, k=k, modus=modus, erlaubt=erlaubt)
             eintraege = self._speicher.datei_eintraege([t.rel_pfad for t in treffer])
@@ -439,6 +479,55 @@ class Dienst:
             "hinweis": hinweis,
             "treffer": ergebnis,
         }
+
+    # --- Assistent ---------------------------------------------------------
+    def frage(self, frage: str, *, erlaubt: Callable[[str], bool] | None = None,
+              benutzer: Benutzer | None = None, protokoll: Protokoll | None = None,
+              anzahl: int = assistent.ANZAHL_FUNDSTELLEN) -> dict:
+        """Beantwortet eine Frage mit dem Sprachmodell aus den besten Fundstellen.
+
+        `erlaubt(pfad)` filtert im Firmenbetrieb nach den Rechten des Benutzers, bevor
+        irgendetwas an das Sprachmodell geht. `protokoll` ist das Protokoll des
+        Firmenbetriebs. Läuft das Modell in der Cloud, steht die Frage zusätzlich im
+        Protokoll neben dem Index."""
+        modell = self._sprachmodell
+        if modell is None:
+            raise AssistentAus("Der Assistent ist nicht eingeschaltet.")
+        frage = frage.strip()
+        if not frage:
+            raise ValueError("Bitte eine Frage eingeben.")
+        benutzer = benutzer or angemeldeter_benutzer()
+        einbetter, hinweis = self._frage_einbetter(frage, "hybrid")
+        with self._db_sperre:
+            treffer = suche_dokumente(self._speicher, einbetter, frage, k=anzahl, erlaubt=erlaubt)
+        fundstellen = [
+            Fundstelle(n, t.rel_pfad, t.seite, t.text, t.abschnitt_id,
+                       vorschau.seitenwort(vorschau.dateiart(t.rel_pfad)))
+            for n, t in enumerate(treffer, start=1)]
+
+        def cloud_pfade(pfade: list[str]) -> set[str]:
+            with self._db_sperre:
+                return einstufung.fuer_cloud_frei(self._speicher, pfade, self._cloud_stufen)
+
+        antwort = assistent.waehle_aus(frage, fundstellen, modell, cloud_pfade=cloud_pfade)
+        protokolle = [p for p in (protokoll, self._cloud_protokoll if modell.ort != "lokal" else None)
+                      if p is not None]
+        if not self._assistent_plaetze.acquire(timeout=self.assistent_wartezeit):
+            raise AssistentBeschaeftigt(
+                "Das Sprachmodell arbeitet noch an anderen Fragen. Bitte gleich noch einmal versuchen.")
+        try:
+            assistent.frage_modell(antwort, modell)
+        except Exception as fehler:
+            for p in protokolle:
+                assistent.protokolliere(p, benutzer, antwort, fehler)
+            raise
+        finally:
+            self._assistent_plaetze.release()
+        for p in protokolle:
+            assistent.protokolliere(p, benutzer, antwort)
+        if hinweis:
+            antwort.hinweise.append(hinweis)
+        return assistent.als_dict(antwort)
 
     def vorschau(self, pfad: str, seite: int | None = None, abschnitt_id: int | None = None,
                  frage: str | None = None) -> dict | None:

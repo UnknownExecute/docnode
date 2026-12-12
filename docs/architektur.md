@@ -290,3 +290,33 @@ Einrichtung und Grenzen stehen in `docs/firmenbetrieb.md`, die Rechteprüfung in
 Entscheidungen: Der Dienst selbst bleibt hinter der Netzsperre, Kennwörter prüft nur der
 Hilfsprozess. Neue Routen sind für Benutzer gesperrt, bis sie in `web._FUER_BENUTZER` stehen.
 Die Sitzung liest das Konto bei jeder Anfrage neu aus dem Index.
+
+## Stufe 4: Assistent mit Quellenangabe
+
+`docnode dienst --assistent lokal|claude` und `docnode fragen` beantworten eine Frage aus den
+besten Fundstellen und nennen Pfad und Seite. Standard ist aus. Einrichtung, Messung und Grenzen
+stehen in `docs/assistent.md`.
+
+| Modul | Aufgabe |
+| --- | --- |
+| `assistent.py` | Fundstellen auswählen, Nachricht an das Modell bauen, Belege der Antwort prüfen. Ohne Index und ohne Netz. |
+| `sprachmodell.py` | `LokalesModell`: Modellserver auf dem eigenen Rechner (nur Loopback). `ClaudeModell`: startet den Hilfsprozess. |
+| `antwort_claude.py` | Hilfsprozess für Claude, die einzige Stelle des Assistenten mit Verbindung nach außen. |
+| `auswertung_assistent.py` | Messung gegen `fragen.csv`. |
+
+Entscheidungen:
+
+- **Erst die Rechte, dann das Modell.** Die Fundstellen kommen aus derselben Suche mit derselben
+  Rechteprüfung wie die Trefferliste (`Auskunft` an der Kommandozeile, `zugang.filter` im
+  Firmenbetrieb). Das Sprachmodell sieht nie etwas, das der Benutzer nicht lesen darf.
+- **Die Quelle kommt aus dem Index.** Das Modell nennt nur Nummern. Pfad und Seite setzt docnode
+  ein, und Nummern, die es nicht gab, werden gestrichen. Eine Antwort ohne gültigen Beleg ist als
+  nicht belegt gekennzeichnet.
+- **Lokal ist ein Modellserver auf Loopback.** docnode bindet kein Sprachmodell ein, sondern
+  spricht mit Ollama oder llama.cpp auf 127.0.0.1. Das braucht keine neue Ausnahme von der
+  Netzregel und lässt die Modellwahl offen. Andere Adressen lehnt docnode ab.
+- **Cloud nur für bestätigte, freigegebene Stufen.** Mit Claude gehen nur Fundstellen aus
+  Dokumenten hinaus, deren bestätigte Stufe in `--cloud-stufen` steht. Ein Vorschlag der Software
+  reicht nicht. Der Hauptprozess bleibt gesperrt, die Anfrage stellt `antwort_claude.py`.
+- **Antwort erst auf Knopfdruck.** Die Suche läuft beim Tippen, der Assistent nicht: Lokal kostet
+  eine Antwort ohne Grafikkarte rund eine Minute, bei Claude verlässt die Frage das Haus.

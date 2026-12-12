@@ -89,3 +89,34 @@ def setze(
             herkunft=herkunft))
         geschrieben += 1
     return geschrieben
+
+
+def geltende_stufen(speicher: Speicher, pfade: list[str]) -> dict[str, str | None]:
+    """Die bestätigte Stufe je Datei: die eigene, sonst die des nächsten Ordners darüber,
+    sonst None. Vorschläge der Software zählen hier nicht."""
+    schema = klassifizierung.lies(speicher)
+    alle = [e for e in speicher.einstufungen() if schema.rang(e.stufe) >= 0]
+    dateien = {e.pfad: e.stufe for e in alle if e.ziel == "datei"}
+    ordner = {e.pfad: e.stufe for e in alle if e.ziel == "ordner"}
+    ergebnis: dict[str, str | None] = {}
+    for pfad in pfade:
+        if pfad in dateien:
+            ergebnis[pfad] = dateien[pfad]
+        else:
+            ergebnis[pfad] = next((ordner[o] for o in bericht._ordner_von(pfad) if o in ordner), None)
+    return ergebnis
+
+
+def cloud_stufen(speicher: Speicher, angaben: list[str] | tuple[str, ...]) -> tuple[str, ...]:
+    """Kennungen zu den Stufen, die für ein Cloud-Modell freigegeben werden sollen
+    (Angabe als Name oder Kennung). Fehler, wenn es eine Stufe nicht gibt."""
+    schema = klassifizierung.lies(speicher)
+    return tuple(dict.fromkeys(finde_stufe(schema, a) for a in angaben if a.strip()))
+
+
+def fuer_cloud_frei(speicher: Speicher, pfade: list[str], stufen: tuple[str, ...]) -> set[str]:
+    """Die Dateien, deren bestätigte Stufe für die Cloud freigegeben ist. Dateien ohne
+    bestätigte Stufe gehören nie dazu."""
+    if not stufen:
+        return set()
+    return {pfad for pfad, stufe in geltende_stufen(speicher, pfade).items() if stufe in stufen}

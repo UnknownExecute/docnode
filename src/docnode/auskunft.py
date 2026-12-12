@@ -15,13 +15,14 @@ from datetime import datetime, timezone
 from itertools import groupby
 from pathlib import Path
 
-from . import quellen, vorschau
+from . import assistent, einstufung, quellen, vorschau
 from .einbettung import Einbetter, erzeuge_einbetter
 from .protokoll import Protokoll
 from .rechte import OrdnerFreigabe, Rechtepruefung
 from .speicher import Speicher
 from .suche import MODI, suche, suche_dokumente
-from .typen import Benutzer
+from .sprachmodell import Sprachmodell
+from .typen import Antwort, Benutzer, Fundstelle
 
 HOECHSTENS_TREFFER = 25
 LESE_ZEICHEN = 12000  # so viel Text liefert `lies` höchstens auf einmal
@@ -146,6 +147,41 @@ class Auskunft:
                                  dateien=[t["pfad"] for t in ergebnis],
                                  zeichen=sum(len(t["text"]) for t in ergebnis))
         return {"frage": frage, "suchart": suchart, "hinweis": hinweis, "treffer": ergebnis}
+
+    # --- Assistent ---------------------------------------------------------
+    def frage(self, benutzer: Benutzer, frage: str, modell: Sprachmodell, *,
+              anzahl: int = assistent.ANZAHL_FUNDSTELLEN,
+              cloud_stufen: tuple[str, ...] = ()) -> Antwort:
+        """Beantwortet eine Frage mit dem Sprachmodell aus den besten Fundstellen, die
+        der Benutzer lesen darf. Die Quellen der Antwort stammen aus dem Index.
+
+        `cloud_stufen` sind die Kennungen der Stufen, deren Dokumente an ein Cloud-Modell
+        gehen dürfen. Für ein lokales Modell spielen sie keine Rolle."""
+        frage = (frage or "").strip()
+        if not frage:
+            raise ValueError("Bitte eine Frage eingeben.")
+        anzahl = max(1, min(int(anzahl), HOECHSTENS_TREFFER))
+        with self._sperre:
+            einbetter = self._einbetter
+            treffer = suche_dokumente(self._speicher, einbetter, frage, k=anzahl,
+                                      erlaubt=lambda pfad: self._darf(benutzer, pfad))
+        fundstellen = [
+            Fundstelle(n, t.rel_pfad, t.seite, t.text, t.abschnitt_id,
+                       vorschau.seitenwort(vorschau.dateiart(t.rel_pfad)))
+            for n, t in enumerate(treffer, start=1)]
+
+        def cloud_pfade(pfade: list[str]) -> set[str]:
+            with self._sperre:
+                return einstufung.fuer_cloud_frei(self._speicher, pfade, cloud_stufen)
+
+        antwort = assistent.waehle_aus(frage, fundstellen, modell, cloud_pfade=cloud_pfade)
+        try:
+            assistent.frage_modell(antwort, modell)
+        except Exception as fehler:
+            assistent.protokolliere(self._protokoll, benutzer, antwort, fehler)
+            raise
+        assistent.protokolliere(self._protokoll, benutzer, antwort)
+        return antwort
 
     # --- Lesen -------------------------------------------------------------
     def lies(self, benutzer: Benutzer, pfad: str, *, seite: int | None = None,

@@ -28,8 +28,8 @@ Die Oberfläche reicht Indexpfade unverändert zurück und baut sie nie selbst.
 
 Mit `docnode dienst --firmenbetrieb` (`docs/firmenbetrieb.md`) braucht jede Anfrage an `/api/` eine
 Sitzung, außer `GET /api/ich` und `POST /api/anmeldung`. Ohne Sitzung kommt 401, ohne
-Verwaltungsrechte 403. Benutzer ohne Verwaltungsrechte erreichen nur `suche`, `vorschau`, `datei`,
-`stand` (dort Platzhalter statt Zahlen, Ordnern und Pfaden) und `abmeldung`. Treffer, Vorschau und
+Verwaltungsrechte 403. Benutzer ohne Verwaltungsrechte erreichen nur `suche`, `frage`, `vorschau`,
+`datei`, `stand` (dort Platzhalter statt Zahlen, Ordnern und Pfaden) und `abmeldung`. Treffer, Vorschau und
 Datei sind nach den Windows-Rechten des Benutzers gefiltert, Unlesbares gibt 404.
 `POST /api/oeffnen` gibt im Firmenbetrieb 404.
 
@@ -162,6 +162,47 @@ Ohne `pfad` kommt die Startansicht.
 - `textquelle`: `text`, `ocr` oder `gemischt`.
 - `hinweis`: z. B. „Das Modell lädt noch, gesucht wurde nur im Volltext.“, sonst `null`.
 - Leere Frage: 400.
+
+## POST /api/frage
+
+Assistent (`docs/assistent.md`): beantwortet eine Frage aus den Fundstellen, die der Benutzer lesen
+darf. Nur wenn der Dienst mit `--assistent lokal` oder `--assistent claude` läuft, sonst 404.
+`GET /api/stand` nennt dazu `"assistent": {"ort": "aus" | "lokal" | "claude", "modell": ...,
+"cloud_stufen": [...]}`. Bei `claude` gehen Frage und Fundstellen der freigegebenen Stufen an Anthropic.
+
+```json
+{"frage": "Wie lange ist die Kündigungsfrist der Lagerhalle?"}
+```
+
+```json
+{
+  "frage": "Wie lange ist die Kündigungsfrist der Lagerhalle?",
+  "antwort": "Die Kündigungsfrist beträgt sechs Monate zum Quartalsende [1].",
+  "gefunden": true,
+  "belegt": true,
+  "quellen": [
+    {"nummer": 1, "pfad": "korpus/Verträge/Mietvertrag_Lager_Halle3.pdf",
+     "name": "Mietvertrag_Lager_Halle3.pdf", "seite": 2, "seitenwort": "Seite",
+     "abschnitt_id": 311, "auszug": "… Die Kündigungsfrist beträgt sechs Monate …"}
+  ],
+  "ort": "lokal",
+  "modell": "qwen3:4b",
+  "gelesen": 5,
+  "zurueckgehalten": 0,
+  "hinweise": [],
+  "dauer_ms": 61400
+}
+```
+
+- `quellen` sind nur die Fundstellen, die der Text mit `[n]` belegt. Pfad, Seite und
+  `abschnitt_id` stammen aus dem Index und passen zu `/api/vorschau`.
+- `gefunden: false`: In den Fundstellen steht nichts dazu, `antwort` sagt das.
+- `belegt: false` bei `gefunden: true`: Das Modell hat keine gültige Quelle genannt. Die
+  Oberfläche kennzeichnet das.
+- `gelesen`: so viele Fundstellen hat das Modell bekommen. `zurueckgehalten`: so viele gingen
+  wegen ihrer Stufe nicht an das Cloud-Modell.
+- 400 bei leerer oder zu langer Frage (über 2000 Zeichen), 502 wenn das Sprachmodell nicht
+  antwortet, 503 wenn es noch an anderen Fragen arbeitet.
 
 ## GET /api/vorschau?pfad=…&seite=2&abschnitt=311&q=…
 

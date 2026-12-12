@@ -33,7 +33,8 @@ from .anmeldung import (
 from .einstufung import EinstufungsFehler
 from .klassifizierung import SchemaFehler
 from .lenkung import LenkungsFehler
-from .dienst import Dienst, OrdnerInArbeit
+from .dienst import AssistentAus, AssistentBeschaeftigt, Dienst, OrdnerInArbeit
+from .sprachmodell import SprachmodellFehler
 from .quellen import QuellenFehler
 
 STATISCH = Path(__file__).parent / "web_statisch"
@@ -55,7 +56,7 @@ _HINWEISSEITE = """<!doctype html>
 SITZUNGS_COOKIE = "docnode_sitzung"
 # Was im Firmenbetrieb jeder angemeldete Benutzer darf. Alles andere nur Verwalter.
 _FUER_BENUTZER = {("GET", "/api/suche"), ("GET", "/api/vorschau"), ("GET", "/api/datei"),
-                  ("GET", "/api/stand"), ("POST", "/api/abmeldung")}
+                  ("GET", "/api/stand"), ("POST", "/api/abmeldung"), ("POST", "/api/frage")}
 _OHNE_SITZUNG = {("POST", "/api/anmeldung"), ("GET", "/api/ich")}
 
 
@@ -68,6 +69,10 @@ class Fehler(Exception):
     def __init__(self, status: int, meldung: str):
         self.status = status
         self.meldung = meldung
+
+
+class FrageNeu(BaseModel):
+    frage: str
 
 
 class OrdnerNeu(BaseModel):
@@ -309,7 +314,7 @@ def erzeuge_app(
             return alles
         if not sitzung.verwalter:  # Benutzer erfahren nichts über Ordner und Pfade des Servers
             return {"version": alles["version"], "einbetter": alles["einbetter"], "modell": alles["modell"],
-                    "ocr_verfuegbar": False, "ordner": [],
+                    "ocr_verfuegbar": False, "ordner": [], "assistent": alles["assistent"],
                     "index": {"dateien": 0, "seiten": 0, "abschnitte": 0, "fehler": 0},
                     "arbeit": {"zustand": "ruht", "ordner": None, "datei": None, "erledigt": 0,
                                "gesamt": 0, "meldung": None}}
@@ -395,6 +400,27 @@ def erzeuge_app(
                                       dateien=[t["pfad"] for t in ergebnis["treffer"]],
                                       zeichen=sum(len(t["ausschnitt"]) for t in ergebnis["treffer"]))
         return ergebnis
+
+    @app.post("/api/frage")
+    def frage(request: Request, koerper: FrageNeu):
+        """Assistent: Antwort aus den Fundstellen, die der Benutzer lesen darf, mit Quellen."""
+        sitzung = _sitzung(request)
+        if len(koerper.frage) > 2000:
+            raise Fehler(400, "Die Frage ist zu lang (höchstens 2000 Zeichen).")
+        try:
+            return dienst.frage(
+                koerper.frage,
+                erlaubt=zugang.filter(sitzung.benutzer) if sitzung else None,
+                benutzer=sitzung.benutzer if sitzung else None,
+                protokoll=zugang.protokoll if sitzung else None)
+        except AssistentAus as fehler:
+            raise Fehler(404, "Der Assistent ist nicht eingeschaltet.") from fehler
+        except ValueError as fehler:
+            raise Fehler(400, str(fehler)) from fehler
+        except AssistentBeschaeftigt as fehler:
+            raise Fehler(503, str(fehler)) from fehler
+        except SprachmodellFehler as fehler:
+            raise Fehler(502, str(fehler)) from fehler
 
     @app.get("/api/vorschau")
     def vorschau(request: Request, pfad: str, seite: int | None = Query(None, ge=1),

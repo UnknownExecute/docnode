@@ -49,6 +49,22 @@ Den Befehl startet man nicht selbst, sondern trägt ihn in Claude Desktop ein. D
 Windows, was genau übertragen wird und wie der domänenweite Betrieb später aussieht, steht in
 `docs/claude_anbindung.md`. Jede Abfrage wird neben dem Index protokolliert.
 
+## Fragen mit Quellenangabe (Assistent)
+
+Der Assistent beantwortet eine Frage in ganzen Sätzen und nennt Pfad und Seite als Quelle. Er ist
+**standardmäßig aus** und braucht ein Sprachmodell. Mit einem lokalen Modellserver (Ollama,
+llama.cpp) verlässt nichts den Rechner. Mit Claude gehen Frage und Fundstellen an Anthropic, und
+zwar nur aus Dokumenten, deren bestätigte Stufe dafür freigegeben ist.
+
+```bash
+docnode dienst --ordner testdaten/korpus --assistent lokal --sprachmodell-name <modell>
+docnode fragen "Wie lange ist die Kündigungsfrist der Lagerhalle?" --db index/docnode.db
+docnode dienst --ordner /pfad --assistent claude --an-claude-freigeben --cloud-stufen "öffentlich,intern"
+```
+
+Antworten kommen nur aus Dokumenten, die der Benutzer lesen darf. Einrichtung, Grenzen und was
+bisher nur gegen einen Ersatzserver geprüft ist, steht in `docs/assistent.md`.
+
 ## Kommandozeile und Messung
 
 ```bash

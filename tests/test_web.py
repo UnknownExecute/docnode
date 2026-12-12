@@ -51,7 +51,9 @@ def test_stand(lage):
     antwort = client.get("/api/stand")
     assert antwort.status_code == 200
     stand = antwort.json()
-    assert set(stand) == {"version", "einbetter", "modell", "ocr_verfuegbar", "index", "arbeit", "ordner"}
+    assert set(stand) == {"version", "einbetter", "modell", "ocr_verfuegbar", "index", "arbeit", "ordner",
+                          "assistent"}
+    assert stand["assistent"] == {"ort": "aus", "modell": None, "cloud_stufen": []}
     assert stand["index"] == {"dateien": 5, "seiten": 6, "abschnitte": stand["index"]["abschnitte"], "fehler": 0}
     assert set(stand["arbeit"]) == {"zustand", "ordner", "datei", "erledigt", "gesamt", "meldung"}
     assert set(stand["ordner"][0]) == {"kennung", "pfad", "vorhanden", "dateien", "fehler",

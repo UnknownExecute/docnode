@@ -28,6 +28,37 @@ export interface Quellordner {
   wartet: boolean;
 }
 
+export interface Assistentstand {
+  // "claude": Frage und Fundstellen der freigegebenen Stufen gehen an Anthropic.
+  ort: "aus" | "lokal" | "claude";
+  modell: string | null;
+  cloud_stufen: string[];
+}
+
+export interface Antwortquelle {
+  nummer: number;
+  pfad: string;
+  name: string;
+  seite: number;
+  seitenwort: string | null;
+  abschnitt_id: number;
+  auszug: string;
+}
+
+export interface Assistentantwort {
+  frage: string;
+  antwort: string;
+  gefunden: boolean;
+  belegt: boolean;
+  quellen: Antwortquelle[];
+  ort: "lokal" | "claude";
+  modell: string;
+  gelesen: number;
+  zurueckgehalten: number;
+  hinweise: string[];
+  dauer_ms: number;
+}
+
 export interface Stand {
   version: string;
   einbetter: string;
@@ -36,6 +67,7 @@ export interface Stand {
   index: { dateien: number; seiten: number; abschnitte: number; fehler: number };
   arbeit: Arbeit;
   ordner: Quellordner[];
+  assistent?: Assistentstand;
 }
 
 export interface Treffer {

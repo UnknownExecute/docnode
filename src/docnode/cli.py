@@ -1,5 +1,5 @@
 """Kommandozeile: docnode modell-laden | indexieren | suchen | auswerten | bericht | einstufen |
-klassifizierung | bericht-auswerten | dienst | mcp."""
+klassifizierung | bericht-auswerten | dienst | mcp | fragen."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from . import netzsperre
 from .einbettung import STANDARD_MODELLPFAD, erzeuge_einbetter
 from .ocr import CLAUDE_MODELL, claude_installiert
 from .ocr import QUELLEN as OCR_QUELLEN
+from .sprachmodell import CLAUDE_MODELL as ASSISTENT_CLAUDE_MODELL
+from .sprachmodell import STANDARD_ADRESSE as MODELL_ADRESSE
 
 STANDARD_DB = "index/docnode.db"
 STANDARD_DIENST_DB = "index/dienst.db"
@@ -119,6 +121,29 @@ def _parser() -> argparse.ArgumentParser:
                         "Windows-Rechten. DATEI sind die Einstellungen (TOML, docs/firmenbetrieb.md). "
                         "--port gilt dann nicht, Adresse und Port stehen in den Einstellungen")
 
+    _assistent_angaben(d, "--assistent", mit_aus=True)
+
+    f = befehle.add_parser(
+        "fragen", help="Assistent: Frage in natürlicher Sprache, Antwort aus den Dokumenten mit "
+                       "Quellen (Pfad und Seite). Braucht ein Sprachmodell: lokal oder Claude")
+    f.add_argument("frage")
+    f.add_argument("--db", default=STANDARD_DB)
+    _assistent_angaben(f, "--sprachmodell", mit_aus=False)
+    f.add_argument("--ordner", action="append", default=[], metavar="KENNUNG",
+                   help="Nur aus diesen Quellordnern antworten (mehrfach möglich)")
+    f.add_argument("--json", action="store_true", help="Antwort als JSON ausgeben")
+
+    fa = befehle.add_parser("assistent-auswerten", help="Assistent gegen fragen.csv messen: Anteil der "
+                                                         "Antworten mit dem erwarteten Dokument als Quelle")
+    fa.add_argument("--fragen", default="fragen.csv")
+    fa.add_argument("--db", default=STANDARD_DB)
+    _assistent_angaben(fa, "--sprachmodell", mit_aus=False)
+    fa.add_argument("--art", default=None, help="Nur Fragen dieser Art (z. B. umschrieben)")
+    fa.add_argument("--jede", type=int, default=1, metavar="N", help="Nur jede N-te Frage (Standard: alle)")
+    fa.add_argument("--bericht", default=None, help="Messung zusätzlich als Markdown-Datei speichern")
+    fa.add_argument("--kennzeichnung", default="")
+    fa.add_argument("--umgebung", default="", help='Angabe zur Hardware für den Bericht')
+
     r = befehle.add_parser(
         "rechte-abgleich",
         help="Phase 3: Windows-Rechte der Freigaben und Konten der Domäne in den Index übernehmen. "
@@ -148,6 +173,137 @@ def _parser() -> argparse.ArgumentParser:
                    help="Nur zum Testen mit --windows-rechte: als dieses Domänenkonto abfragen "
                         "statt als der am Rechner angemeldete Benutzer")
     return p
+
+
+def _assistent_angaben(p: argparse.ArgumentParser, schalter: str, *, mit_aus: bool) -> None:
+    """Die Angaben zum Sprachmodell, gleich für `dienst` und `fragen`."""
+    p.add_argument(schalter, dest="sprachmodell", choices=(["aus"] if mit_aus else []) + ["lokal", "claude"],
+                   default="aus" if mit_aus else "lokal",
+                   help=("Assistent für Fragen mit Quellenangabe: aus (Standard), " if mit_aus else "")
+                        + "lokal (Modellserver auf diesem Rechner, z. B. Ollama oder llama.cpp) oder "
+                          "claude (Cloud: sendet Frage und Fundstellen an die Anthropic-API)")
+    p.add_argument("--sprachmodell-adresse", default=MODELL_ADRESSE, metavar="URL",
+                   help=f"Adresse des lokalen Modellservers (Standard: {MODELL_ADRESSE}, nur dieser Rechner)")
+    p.add_argument("--sprachmodell-name", default=None, metavar="NAME",
+                   help="Name des Modells: beim lokalen Server wie dort geführt (bei Ollama Pflicht), "
+                        f"bei claude das Claude-Modell (Standard: {ASSISTENT_CLAUDE_MODELL})")
+    p.add_argument("--an-claude-freigeben", action="store_true",
+                   help="Pflicht für claude: bestätigt, dass Fragen und Fundstellen an Anthropic gehen")
+    p.add_argument("--cloud-stufen", default="", metavar="STUFEN",
+                   help='Nur für claude: Stufen, deren Dokumente an Claude gehen dürfen, mit Komma '
+                        '(z. B. "öffentlich,intern"). Es zählt die bestätigte Stufe. Ohne Angabe geht nichts hinaus')
+
+
+ASSISTENT_FREIGABE_FEHLT = """\
+Der Assistent mit Claude ist ausgeschaltet.
+
+Mit ihm gehen jede Frage und die dazu gefundenen Textstellen an die Anthropic-API und verlassen
+den Rechner. docnode selbst bleibt vom Netz getrennt, nur ein Hilfsprozess spricht mit der API.
+
+Einschalten: zusätzlich --an-claude-freigeben und --cloud-stufen "öffentlich,intern"
+Ohne Cloud: ein lokales Sprachmodell, siehe docs/assistent.md"""
+
+
+def _sprachmodell(args):
+    """Baut das Sprachmodell aus den Angaben. Liefert (Modell oder None, Liste der Cloud-Stufen)
+    oder wirft SystemExit(2) mit Meldung."""
+    from . import sprachmodell
+
+    if args.sprachmodell == "aus":
+        return None, []
+    stufen = [t.strip() for t in args.cloud_stufen.split(",") if t.strip()]
+    if args.sprachmodell == "claude":
+        if not args.an_claude_freigeben:
+            print(ASSISTENT_FREIGABE_FEHLT, file=sys.stderr)
+            raise SystemExit(2)
+        if not sprachmodell.claude_installiert():
+            print('Für den Assistenten mit Claude fehlt die Bibliothek anthropic. '
+                  'Installieren mit: uv pip install -e ".[cloud]"', file=sys.stderr)
+            raise SystemExit(2)
+        if not stufen:
+            print("Hinweis: Ohne --cloud-stufen geht keine Fundstelle an Claude, der Assistent "
+                  "findet dann nichts.", file=sys.stderr)
+    try:
+        return sprachmodell.erzeuge(args.sprachmodell, adresse=args.sprachmodell_adresse,
+                                    modell=args.sprachmodell_name), stufen
+    except sprachmodell.SprachmodellFehler as fehler:
+        print(fehler, file=sys.stderr)
+        raise SystemExit(2) from fehler
+
+
+def _fragen(args) -> int:
+    """Eine Frage an den Assistenten, als der am Rechner angemeldete Benutzer."""
+    import json
+
+    from . import assistent, einstufung
+    from .auskunft import Auskunft
+    from .protokoll import Protokoll, standardpfad
+    from .rechte import OrdnerFreigabe, angemeldeter_benutzer
+    from .speicher import Speicher
+    from .sprachmodell import SprachmodellFehler
+
+    if not Path(args.db).is_file():
+        print(f"Index {args.db} nicht gefunden. Zuerst `docnode indexieren` ausführen.", file=sys.stderr)
+        return 2
+    try:
+        modell, stufen = _sprachmodell(args)
+    except SystemExit as ende:
+        return int(ende.code or 2)
+    speicher = Speicher(args.db, nur_lesen=True)
+    try:
+        cloud_stufen = einstufung.cloud_stufen(speicher, stufen)
+        einbetter = _einbetter_zum_index(speicher)
+    except einstufung.EinstufungsFehler as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    finally:
+        speicher.schliessen()
+    # Was an Claude geht, wird protokolliert. Beim lokalen Modell verlässt nichts den Rechner.
+    protokoll = Protokoll(standardpfad(args.db) if modell.ort != "lokal" else None)
+    auskunft = Auskunft(args.db, rechte=OrdnerFreigabe(getattr(args, "ordner", None) or None),
+                        protokoll=protokoll, einbetter=einbetter)
+    try:
+        if modell.ort != "lokal":
+            print(f"ACHTUNG, Cloud aktiv: Frage und Fundstellen gehen an die Anthropic-API "
+                  f"(Modell {modell.name}). Protokoll: {protokoll.pfad}", file=sys.stderr, flush=True)
+        if args.befehl == "assistent-auswerten":
+            return _assistent_auswerten(args, auskunft, modell, cloud_stufen)
+        antwort = auskunft.frage(angemeldeter_benutzer(), args.frage, modell, cloud_stufen=cloud_stufen)
+    except (SprachmodellFehler, ValueError) as fehler:
+        print(fehler, file=sys.stderr)
+        return 1
+    finally:
+        auskunft.schliessen()
+    print(json.dumps(assistent.als_dict(antwort), ensure_ascii=False, indent=2) if args.json
+          else assistent.als_text(antwort))
+    return 0 if antwort.gefunden else 1
+
+
+def _assistent_auswerten(args, auskunft, modell, cloud_stufen) -> int:
+    from . import auswertung_assistent
+    from .auswertung import lies_fragen
+    from .rechte import angemeldeter_benutzer
+
+    fragen = [f for f in lies_fragen(Path(args.fragen)) if not args.art or f.art == args.art]
+    fragen = fragen[:: max(1, args.jede)]
+    if not fragen:
+        print(f"Keine Fragen in {args.fragen}.", file=sys.stderr)
+        return 2
+
+    def fortschritt(nummer, m):
+        print(f"[{nummer}/{len(fragen)}] {m.sekunden:.0f} s, "
+              f"{'Fehler' if m.fehler else 'richtig belegt' if m.richtig_belegt else 'anders'}: "
+              f"{m.frage.frage}", file=sys.stderr, flush=True)
+
+    messungen = auswertung_assistent.werte_aus(auskunft, angemeldeter_benutzer(), fragen, modell,
+                                               cloud_stufen=cloud_stufen, fortschritt=fortschritt)
+    text = auswertung_assistent.bericht_text(messungen, modell, kennzeichnung=args.kennzeichnung,
+                                             umgebung=args.umgebung)
+    print(text)
+    if args.bericht:
+        Path(args.bericht).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.bericht).write_text(text, encoding="utf-8")
+    return 0
 
 
 FREIGABE_FEHLT = """\
@@ -276,11 +432,24 @@ def _dienst(args) -> int:
     from .web import erzeuge_app
 
     try:
+        modell, stufen = _sprachmodell(args)
+    except SystemExit as ende:
+        return int(ende.code or 2)
+    try:
         dienst = Dienst(args.db, einbetter_name=args.einbetter, modellpfad=Path(args.modell),
-                        mit_ocr=not args.ohne_ocr, abgleich_sekunden=args.abgleich_sekunden)
-    except ValueError as fehler:
+                        mit_ocr=not args.ohne_ocr, abgleich_sekunden=args.abgleich_sekunden,
+                        sprachmodell=modell, cloud_stufen=stufen)
+    except ValueError as fehler:  # auch: unbekannte Stufe in --cloud-stufen
         print(fehler, file=sys.stderr)
         return 2
+    if modell is not None:
+        stand = dienst.assistent_stand()
+        if modell.ort == "lokal":
+            print(f"Assistent an: lokales Sprachmodell unter {modell.adresse}.", flush=True)
+        else:
+            print(f"ACHTUNG, Assistent mit Claude: Fragen und Fundstellen gehen an die Anthropic-API "
+                  f"(Modell {modell.name}). Freigegebene Stufen: "
+                  f"{', '.join(stand['cloud_stufen']) or 'keine'}.", flush=True)
     bekannt = {o.pfad for o in dienst.quellordner()}
     for ordner in args.ordner:
         pfad = Path(ordner).expanduser().resolve()
@@ -508,6 +677,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.befehl == "mcp":
         return _mcp(args)
+    if args.befehl in ("fragen", "assistent-auswerten"):
+        return _fragen(args)
     if args.befehl == "rechte-abgleich":
         return _rechte_abgleich(args)
 
