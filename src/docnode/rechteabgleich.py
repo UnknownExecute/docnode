@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from dataclasses import asdict
@@ -30,6 +31,7 @@ from .typen import (
     Abgleichsergebnis,
     Benutzer,
     Freigabequelle,
+    Serverangaben,
     Verzeichnisquelle,
 )
 
@@ -90,6 +92,89 @@ def lade_einstellungen(pfad: Path | str) -> tuple[Abgleichsauftrag, Path | None]
         raise EinstellungsFehler("Die Einstellungen nennen weder eine Freigabe noch ein Verzeichnis.")
     datei = roh.get("kennwort_datei")
     return auftrag, (pfad.parent / datei if datei else None)
+
+
+def lade_serverangaben(pfad: Path | str) -> Serverangaben:
+    """Der Abschnitt `[server]` der Einstellungen für den Firmenbetrieb."""
+    pfad = Path(pfad)
+    try:
+        roh = tomllib.loads(pfad.read_text(encoding="utf-8")).get("server", {})
+    except (OSError, tomllib.TOMLDecodeError) as fehler:
+        raise EinstellungsFehler(f"Einstellungen {pfad} nicht lesbar: {fehler}") from fehler
+    bekannt = set(Serverangaben.__dataclass_fields__)
+    fremd = sorted(set(roh) - bekannt)
+    if fremd:
+        raise EinstellungsFehler(f"Unbekannte Angaben im Abschnitt [server]: {', '.join(fremd)}")
+    listen = ("rechner_namen", "verwalter", "verwalter_gruppen")
+    try:
+        werte = {k: (tuple(str(x) for x in v) if k in listen else v) for k, v in roh.items()}
+        for name in ("tls_zertifikat", "tls_schluessel"):
+            if werte.get(name):
+                werte[name] = str(pfad.parent / werte[name])
+        angaben = Serverangaben(**werte)
+        float(angaben.abgleich_minuten), float(angaben.hoechstalter_stunden), int(angaben.port)
+    except (TypeError, ValueError) as fehler:
+        raise EinstellungsFehler(f"Abschnitt [server] ist fehlerhaft: {fehler}") from fehler
+    if bool(angaben.tls_zertifikat) != bool(angaben.tls_schluessel):
+        raise EinstellungsFehler("tls_zertifikat und tls_schluessel gehören zusammen.")
+    if angaben.tls_zertifikat and angaben.ohne_tls:
+        raise EinstellungsFehler("Entweder ein Zertifikat angeben oder ohne_tls = true, nicht beides.")
+    if not angaben.verwalter and not angaben.verwalter_gruppen:
+        raise EinstellungsFehler(
+            "Im Abschnitt [server] fehlt, wer docnode verwalten darf (verwalter oder verwalter_gruppen).")
+    return angaben
+
+
+class Rechtetakt:
+    """Wiederholt den Rechteabgleich im Hintergrund, solange der Dienst läuft."""
+
+    def __init__(self, db_pfad: Path | str, auftrag: Abgleichsauftrag, kennwort: str, minuten: float, *,
+                 abgleich=None):
+        self._db_pfad = str(db_pfad)
+        self._auftrag = auftrag
+        self._kennwort = kennwort
+        self._sekunden = minuten * 60
+        self._abgleich = abgleich or gleiche_ab
+        self._stopp = threading.Event()
+        self._faden: threading.Thread | None = None
+        self._sperre = threading.Lock()
+        self._stand: dict = {"zeit": None, "fehler": [], "freigaben": {}, "konten": 0, "laeuft": False}
+
+    def starten(self) -> None:
+        if self._faden is None and self._sekunden > 0:
+            self._faden = threading.Thread(target=self._laufe, name="docnode-rechte", daemon=True)
+            self._faden.start()
+
+    def stoppen(self) -> None:
+        self._stopp.set()
+        if self._faden is not None:
+            self._faden.join(timeout=10)
+
+    def stand(self) -> dict:
+        with self._sperre:
+            return dict(self._stand)
+
+    def einmal(self) -> Abgleichsergebnis:
+        """Ein Abgleich mit eigener Verbindung zum Index."""
+        with self._sperre:
+            self._stand["laeuft"] = True
+        speicher = Speicher(self._db_pfad)
+        try:
+            ergebnis = self._abgleich(speicher, self._auftrag, self._kennwort)
+        except Exception as fehler:  # der Dienst läuft weiter, der Fehler steht im Stand
+            ergebnis = Abgleichsergebnis(fehler=[f"Abgleich abgebrochen ({type(fehler).__name__}: {fehler})"])
+        finally:
+            speicher.schliessen()
+        with self._sperre:
+            self._stand = {"zeit": time.time(), "fehler": list(ergebnis.fehler),
+                           "freigaben": dict(ergebnis.freigaben), "konten": ergebnis.konten,
+                           "laeuft": False}
+        return ergebnis
+
+    def _laufe(self) -> None:
+        while not self._stopp.is_set():
+            self.einmal()
+            self._stopp.wait(self._sekunden)
 
 
 def lies_kennwort(kennwort_datei: Path | None) -> str:

@@ -24,6 +24,24 @@ Die Oberfläche reicht Indexpfade unverändert zurück und baut sie nie selbst.
   kein CDN). Inline-Skripte und `style`-Attribute im HTML sind damit ebenfalls gesperrt.
 - Ungültige Parameter (z. B. `k=0`, unbekannter `modus`, fehlendes Pflichtfeld) geben 400.
 
+## Firmenbetrieb
+
+Mit `docnode dienst --firmenbetrieb` (`docs/firmenbetrieb.md`) braucht jede Anfrage an `/api/` eine
+Sitzung, außer `GET /api/ich` und `POST /api/anmeldung`. Ohne Sitzung kommt 401, ohne
+Verwaltungsrechte 403. Benutzer ohne Verwaltungsrechte erreichen nur `suche`, `vorschau`, `datei`,
+`stand` (dort Platzhalter statt Zahlen, Ordnern und Pfaden) und `abmeldung`. Treffer, Vorschau und
+Datei sind nach den Windows-Rechten des Benutzers gefiltert, Unlesbares gibt 404.
+`POST /api/oeffnen` gibt im Firmenbetrieb 404.
+
+- `GET /api/ich`: `{"firmenbetrieb": false}` am Einzelplatz. Im Firmenbetrieb
+  `{"firmenbetrieb": true, "angemeldet": true, "name": "clara", "verwalter": false}`,
+  ohne Sitzung `{"firmenbetrieb": true, "angemeldet": false}`.
+- `POST /api/anmeldung` mit `{"name": "clara", "kennwort": "..."}`: setzt das Cookie
+  `docnode_sitzung` und antwortet wie `/api/ich`. 401 bei falschem Namen oder Kennwort, 429 nach
+  zu vielen Fehlversuchen, 503 wenn das Verzeichnis nicht erreichbar ist.
+- `POST /api/abmeldung`: beendet die Sitzung (204).
+- `GET /api/stand` trägt für Verwalter zusätzlich `rechte` (Stand des Rechteabgleichs).
+
 ## GET /api/stand
 
 Alles, was die Oberfläche laufend anzeigt. Wird alle ein bis zwei Sekunden abgefragt.

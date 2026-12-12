@@ -304,8 +304,9 @@ Regeln des Abgleichs:
 - Die Kennung muss zum Quellordner im Index passen (`korpus/...` im Index heißt Kennung `korpus`).
   Der Inhalt kommt weiter aus dem Ordner, den der Dienst einliest (die eingehängte Freigabe).
 
-Noch nicht gebaut: der Abgleich als Teil von `docnode dienst`, die Anmeldung der Benutzer am Dienst
-und die Nachprüfung der Treffer am Server. Die Anmeldung am Dateiserver läuft über NTLM oder
+Der Abgleich läuft auch als Teil des Dienstes, zusammen mit der Anmeldung der Benutzer
+(`docnode dienst --firmenbetrieb`, siehe `docs/firmenbetrieb.md`). Noch nicht gebaut ist die
+Nachprüfung der Treffer am Server. Die Anmeldung am Dateiserver läuft über NTLM oder
 Kerberos, je nachdem, was die Umgebung hergibt. Gegen Samba ist NTLM getestet.
 
 ## Tests bei dir

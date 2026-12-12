@@ -83,13 +83,14 @@ class AclPruefung:
     `speicher` braucht eine eigene, lesende Verbindung mit `mehrere_threads=True`."""
 
     def __init__(self, speicher: Speicher, *, streng: bool = True, freigabe_pflicht: bool = True,
-                 hoechstalter: float | None = None, uhr=time.time):
+                 hoechstalter: float | None = None, uhr=time.time, sperre=None):
+        """`sperre`: eine Sperre des Aufrufers, wenn er dieselbe Verbindung auch selbst benutzt."""
         self._speicher = speicher
         self._streng = streng
         self._freigabe_pflicht = freigabe_pflicht
         self._hoechstalter = hoechstalter
         self._uhr = uhr
-        self._sperre = threading.Lock()
+        self._sperre = sperre or threading.Lock()
         self._zerlegt: dict[str, Sicherheitsbeschreibung | None] = {}
 
     def _beschreibung(self, stand) -> Sicherheitsbeschreibung | None:

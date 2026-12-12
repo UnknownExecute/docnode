@@ -273,3 +273,20 @@ danach. Die Messung steht in `docs/messung_synthetisch_bericht.md`.
 - Die Zuordnung „welche Stufe darf in die Cloud-OCR“ nutzt die Stufen noch nicht.
 - `testdaten/korpus_bericht` enthält erfundene Personen und Nummern. Die IBAN und ein Teil der
   Sozialversicherungsnummern haben gültige Prüfziffern, gehören aber zu niemandem.
+
+## Phase 3: Firmenbetrieb
+
+`docnode dienst --firmenbetrieb` macht aus dem Dienst einen Server für mehrere Benutzer:
+Anmeldung mit dem Windows-Konto, Treffer nach Windows-Rechten, Rechteabgleich im Takt, Protokoll.
+Einrichtung und Grenzen stehen in `docs/firmenbetrieb.md`, die Rechteprüfung in `docs/rechtepruefung.md`.
+
+| Modul | Aufgabe |
+| --- | --- |
+| `anmeldung.py` | `Zugang`: Anmeldung, Sitzungen im Arbeitsspeicher, Rollen, Rechtefilter je Benutzer, Bremse bei Fehlversuchen. |
+| `rechte_leser.py` | Hilfsprozess. Prüft zusätzlich Name und Kennwort am Verzeichnis (Auftrag `anmeldung`). |
+| `rechteabgleich.py` | `lade_serverangaben` für `[server]`, `Rechtetakt` wiederholt den Abgleich im Dienst. |
+| `web.py` | Sitzungsprüfung vor allen `/api/`-Routen. Was nicht ausdrücklich für Benutzer freigegeben ist, braucht Verwaltungsrechte. |
+
+Entscheidungen: Der Dienst selbst bleibt hinter der Netzsperre, Kennwörter prüft nur der
+Hilfsprozess. Neue Routen sind für Benutzer gesperrt, bis sie in `web._FUER_BENUTZER` stehen.
+Die Sitzung liest das Konto bei jeder Anfrage neu aus dem Index.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useIch } from "./zugang";
 import { dateiAdresse, holeVorschau, oeffne } from "./api";
 import { formatiereDatum, formatiereGroesse, ordnerAnzeige, seitenangabe } from "./hilfen";
 import { Markiert } from "./Markiert";
@@ -14,6 +15,7 @@ export type Vorschauziel = Pick<Treffer, "pfad" | "name" | "seite" | "seiten" | 
 
 export function Vorschau(props: { treffer: Vorschauziel; frage: string }) {
   const { treffer, frage } = props;
+  const ich = useIch();
   // null: die Seite der Fundstelle; sonst hat der Mensch geblättert
   const [geblaettert, setzeGeblaettert] = useState<number | null>(null);
   const [daten, setzeDaten] = useState<Vorschaudaten | null>(null);
@@ -92,14 +94,17 @@ export function Vorschau(props: { treffer: Vorschauziel; frage: string }) {
             )}
           </p>
         </div>
-        <div className="vorschau-knoepfe">
-          <button type="button" onClick={() => starte("datei")}>
-            Öffnen
-          </button>
-          <button type="button" onClick={() => starte("ordner")}>
-            Im Ordner zeigen
-          </button>
-        </div>
+        {/* Öffnen startet das Programm auf dem Rechner des Dienstes. Im Firmenbetrieb wäre das der Server. */}
+        {!ich.firmenbetrieb && (
+          <div className="vorschau-knoepfe">
+            <button type="button" onClick={() => starte("datei")}>
+              Öffnen
+            </button>
+            <button type="button" onClick={() => starte("ordner")}>
+              Im Ordner zeigen
+            </button>
+          </div>
+        )}
       </header>
 
       <div className="vorschau-leiste">

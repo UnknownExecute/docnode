@@ -20,6 +20,10 @@ Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
    Verbindungen auf dem eigenen Rechner (Loopback) sind kein Netzwerkzugriff in diesem Sinn:
    Der Dienst lauscht nur auf 127.0.0.1, und die Oberfläche lädt nichts von außen
    (keine CDN-Skripte, keine fremden Schriften).
+   Nur im Firmenbetrieb (`docnode dienst --firmenbetrieb`, Phase 3) lauscht der Dienst auf der in
+   den Einstellungen eingetragenen Adresse im Firmennetz, mit Anmeldung und TLS. Er nimmt dort
+   Anfragen an, baut selbst aber weiter keine Verbindungen auf: Kennwörter prüft nur der
+   Hilfsprozess `rechte_leser.py` am Verzeichnis.
    Die Claude-Anbindung (`docnode mcp`) ist kein Netzwerkzugriff von docnode, der Prozess bleibt
    gesperrt. Aber ihre Antworten gehen über Claude an Anthropic. Sie startet deshalb nur mit
    `--an-claude-freigeben`, ist kein Teil des Dienstes und öffnet den Index nur lesend.
@@ -56,6 +60,8 @@ docnode auswerten --fragen fragen.csv --bericht docs/messung.md
 
 # Dienst mit Web-Oberfläche (Standard: --db index/dienst.db --port 8765, nur 127.0.0.1)
 docnode dienst --ordner testdaten/korpus
+# Firmenbetrieb (Phase 3): Anmeldung, Treffer nach Windows-Rechten, Anleitung in docs/firmenbetrieb.md
+DOCNODE_DIENSTKONTO_KENNWORT=... docnode dienst --ordner /mnt/daten --firmenbetrieb docnode.toml
 cd oberflaeche && npm ci && npm run build   # Oberfläche neu bauen (Ausgabe: src/docnode/web_statisch/)
 cd oberflaeche && npm test                  # Tests der Oberfläche
 
@@ -119,4 +125,9 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   Nach Änderungen an `acl.py`, `rechte.py` oder am Abgleich den Gesamttest gegen Samba laufen lassen
   (`docs/rechtepruefung.md`, Abschnitt Testumgebung). Zahlen daraus immer als „gegen Samba“
   kennzeichnen, nicht als Windows. Gegen echtes Windows ist nichts davon getestet.
+- Firmenbetrieb (Phase 3): `anmeldung.Zugang` hält Sitzungen und Rollen, `web.py` prüft sie vor jeder
+  `/api/`-Route. Neue Routen sind für Benutzer ohne Verwaltungsrechte gesperrt, bis sie in
+  `web._FUER_BENUTZER` stehen, und müssen dann nach `zugang.filter` oder `zugang.darf_lesen` gehen.
+  Kennwörter nie speichern oder protokollieren. Nach Änderungen daran `tests/test_firmenbetrieb.py`
+  und den Test gegen Samba (`tests/test_rechtetest_samba.py`) laufen lassen.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.
