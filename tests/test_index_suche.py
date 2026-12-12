@@ -80,6 +80,7 @@ def test_fts_anfrage():
         '"rechnung"* OR "sägewerk"* OR "fällig"*'
     assert fts_anfrage("Nr 2024") == '"nr" OR "2024"'
     assert fts_anfrage('"; DROP') == '"drop"*'
+    assert fts_anfrage("Rechnung Nr 2024", alle=True) == '"rechnung"* AND "nr" AND "2024"'
 
 
 def test_volltext_findet_wortanfang_und_dateiname(index):
@@ -105,11 +106,14 @@ class _FalscherSpeicher:
 
     dimension = 4
 
-    def __init__(self, volltext: list[int], vektor: list[int], pfade: dict[int, str]):
+    def __init__(self, volltext: list[int], vektor: list[int], pfade: dict[int, str],
+                 mit_allen: list[int] | None = None):
         self._volltext, self._vektor, self._pfade = volltext, vektor, pfade
+        self._mit_allen = mit_allen or []  # Abschnitte, die alle Suchwörter enthalten
 
     def volltext_suche(self, anfrage, k):
-        return [(i, 0.0) for i in self._volltext[:k]]
+        liste = self._mit_allen if " AND " in anfrage else self._volltext
+        return [(i, 0.0) for i in liste[:k]]
 
     def vektor_suche(self, vektor, k):
         return [(i, 0.0) for i in self._vektor[:k]]
@@ -122,13 +126,32 @@ def test_dokumentfusion_gewichtet_vektor_und_zaehlt_je_dokument():
     einbetter = HashEinbetter(dimension=4)
     # Abschnitte 1 und 2 gehören zu a.pdf, die Volltextsuche findet nur b.pdf.
     speicher = _FalscherSpeicher([3], [1, 2, 4], {1: "a.pdf", 2: "a.pdf", 3: "b.pdf", 4: "c.pdf"})
-    t = suche_dokumente(speicher, einbetter, "frage", k=3)
-    assert [x.rel_pfad for x in t] == ["a.pdf", "c.pdf", "b.pdf"]  # Vektor Rang 2 schlägt Volltext Rang 1
+    # b.pdf enthält nur eines der beiden Suchwörter.
+    t = suche_dokumente(speicher, einbetter, "frage wort", k=3)
+    assert [x.rel_pfad for x in t] == ["a.pdf", "c.pdf", "b.pdf"]
     assert t[0].abschnitt_id == 1 and t[0].punkte == pytest.approx(2 / 61)
     assert t[1].quellen == {"vektor": 2}  # Rang zählt Dokumente, nicht Abschnitte
-    assert t[2].punkte == pytest.approx(1 / 61)
-    gleich = suche_dokumente(speicher, einbetter, "frage", k=3, gewichte={})
-    assert [x.rel_pfad for x in gleich][:2] == ["a.pdf", "b.pdf"] and gleich[0].punkte == gleich[1].punkte
+    assert t[2].punkte == 0 and t[2].quellen == {"volltext": 1}  # einzelne Wörter füllen nur auf
+    gleich = suche_dokumente(speicher, einbetter, "frage wort", k=3, gewichte={})
+    assert {x.rel_pfad for x in gleich[:2]} == {"a.pdf", "b.pdf"} and gleich[0].punkte == gleich[1].punkte
+
+
+def test_dokumentfusion_alle_suchwoerter_schlagen_die_vektorsuche():
+    einbetter = HashEinbetter(dimension=4)
+    pfade = {1: "a.pdf", 2: "b.pdf", 3: "c.pdf", 4: "d.pdf"}
+    # Abschnitt 3 enthält alle Suchwörter (etwa eine Rechnungsnummer), die Vektorsuche kennt ihn nicht.
+    speicher = _FalscherSpeicher([2, 3], [1, 2, 4], pfade, mit_allen=[3])
+    t = suche_dokumente(speicher, einbetter, "Rechnung 240817", k=4)
+    assert [x.rel_pfad for x in t] == ["c.pdf", "a.pdf", "b.pdf", "d.pdf"]
+    assert t[0].punkte == pytest.approx(3 / 61) and t[0].quellen == {"volltext": 1}
+    assert t[2].punkte == pytest.approx(2 / 62)  # b.pdf: Volltext nur mit einem Wort, zählt nicht
+    # Allein gesucht bleibt die Volltextliste in ihrer Reihenfolge, obwohl einzelne Wörter keine Punkte bringen.
+    nur = suche_dokumente(_FalscherSpeicher([4, 2, 1], [], pfade, mit_allen=[3]), einbetter, "Rechnung 240817",
+                          modus="volltext")
+    assert [x.rel_pfad for x in nur] == ["c.pdf", "d.pdf", "b.pdf", "a.pdf"]
+    # Die Vektorliste bekommt nie das höhere Gewicht, auch wenn derselbe Abschnitt alle Wörter enthält.
+    beide = suche_dokumente(_FalscherSpeicher([3], [3, 1], pfade, mit_allen=[3]), einbetter, "Rechnung 240817")
+    assert beide[0].punkte == pytest.approx(3 / 61 + 2 / 61)
 
 
 def test_dokumentfusion_schneidet_lange_listen_ab():
@@ -137,10 +160,12 @@ def test_dokumentfusion_schneidet_lange_listen_ab():
     # d20 steht in beiden Listen, aber jeweils erst auf Rang 12 und damit hinter der Fusionstiefe.
     volltext = list(range(2, 13)) + [20]
     vektor = [1] + list(range(21, 31)) + [20]
-    t = suche_dokumente(speicher := _FalscherSpeicher(volltext, vektor, pfade), einbetter, "frage", k=5)
+    gleich = {"volltext": 1.0, "vektor": 2.0}
+    speicher = _FalscherSpeicher(volltext, vektor, pfade)
+    t = suche_dokumente(speicher, einbetter, "frage wort", k=5, gewichte=gleich)
     assert t[0].rel_pfad == "d01.pdf"
-    assert "d20.pdf" not in [x.rel_pfad for x in suche_dokumente(speicher, einbetter, "frage", k=10)]
-    tief = suche_dokumente(speicher, einbetter, "frage", k=5, tiefe=30)
+    assert "d20.pdf" not in [x.rel_pfad for x in suche_dokumente(speicher, einbetter, "frage wort", k=10, gewichte=gleich)]
+    tief = suche_dokumente(speicher, einbetter, "frage wort", k=5, tiefe=30, gewichte=gleich)
     assert tief[0].rel_pfad == "d20.pdf"  # ohne Grenze gewinnt das doppelt mittelmäßige Dokument
 
 

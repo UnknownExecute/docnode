@@ -1,0 +1,40 @@
+Von: Petra Kaltenegger
+An: Sabine Achleitner-Roth; Jürgen Feldhofer
+Datum: Mi, 21.08.2024 08:12
+Betreff: WG: Important - updated remittance details for Brightforge Tooling
+
+Bitte NICHT umstellen, bevor ich das geklärt habe. Die Absenderadresse hat ein "s" zu viel,
+und wir haben erst vor zwei Wochen ganz normal auf die alte Verbindung gezahlt. Ich rufe heute
+Herrn Okafor unter der Nummer von der Originalrechnung an. PK
+
+-----Ursprüngliche Nachricht-----
+From: Accounts Receivable <accounts@brightforge-toolings.example>
+Sent: Tuesday, 20 August 2024 17:46
+To: buchhaltung@achleitner-metallbau.example
+Subject: Important - updated remittance details for Brightforge Tooling
+
+Dear valued customer,
+
+Please be informed that due to an ongoing audit our usual bank account is temporarily
+not available for incoming payments. With immediate effect, kindly remit all outstanding
+and future invoices to our new account held with our subsidiary:
+
+Beneficiary: BF Tooling Trade Services
+IBAN: GB61 9999 4004 5522 7190 03
+Reference: your invoice number
+
+We kindly ask you to confirm by return e-mail that your vendor master data has been
+updated, and to send us the remittance advice for the balance of GBP 1,686.50 today,
+as the old account will reject transfers from tomorrow.
+
+Thank you for your prompt cooperation.
+
+Best regards
+Accounts Receivable Team
+Brightforge Tooling Ltd.
+
+-----
+Nachtrag PK, 21.08.2024 11:30: Telefonat mit Daniel Okafor (Credit Control, Sheffield).
+Die Nachricht stammt nicht von Brightforge, die Bankdaten sind unverändert. Er kennt
+solche Fälle von zwei anderen Abnehmern. Stammdaten bleiben wie sie sind. Dominik Pölzl
+sperrt die Absenderdomain, ich habe die Volksbank (Hr. Krenn) informiert.

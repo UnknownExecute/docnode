@@ -13,7 +13,11 @@ from .typen import Treffer
 MODI = ("hybrid", "volltext", "vektor")
 RRF_K = 60
 # Dokumentsuche: Gewicht je Teilsuche und wie viele Dokumente je Teilsuche in die Fusion gehen.
-GEWICHTE = {"volltext": 1.0, "vektor": 2.0}
+# "volltext_alle" gilt für Dokumente, in denen ein Abschnitt alle Suchwörter enthält. Das ist ein
+# sicherer Treffer und zählt mehr als die Vektorsuche. "volltext" gilt für die übrigen
+# Volltexttreffer (nur einzelne Wörter): Sie zählen in der Fusion nicht, bleiben aber als
+# Auffüllung hinter den anderen Treffern stehen (gemessen in docs/messung_synthetisch_hart.md).
+GEWICHTE = {"volltext_alle": 3.0, "volltext": 0.0, "vektor": 2.0}
 FUSIONSTIEFE = 10
 
 STOPPWOERTER = frozenset("""
@@ -28,8 +32,9 @@ when where which who why with
 """.split())
 
 
-def fts_anfrage(frage: str) -> str:
-    """Baut aus einer Frage eine FTS5-Anfrage: Wörter mit ODER verknüpft.
+def fts_anfrage(frage: str, *, alle: bool = False) -> str:
+    """Baut aus einer Frage eine FTS5-Anfrage: Wörter mit ODER verknüpft,
+    mit `alle=True` mit UND (jedes Wort muss im selben Abschnitt stehen).
 
     FTS5 kennt keine deutsche Stammformbildung. Als einfacher Ersatz suchen Wörter
     ab vier Buchstaben als Wortanfang ("rechnung*" findet auch "Rechnungsnummer").
@@ -42,7 +47,7 @@ def fts_anfrage(frage: str) -> str:
         if not wort:
             continue
         teile.append(f'"{wort}"*' if len(wort) >= 4 and not wort.isdigit() else f'"{wort}"')
-    return " OR ".join(teile)
+    return (" AND " if alle else " OR ").join(teile)
 
 
 def suche(
@@ -102,11 +107,13 @@ def suche_dokumente(
 
     Anders als `suche` wird hier auf Dokumentebene zusammengeführt: Jede Teilsuche
     liefert zuerst ihre besten `tiefe` Dokumente, erst dann kommt die Rangfusion.
-    Die Vektorsuche zählt dabei stärker (`GEWICHTE`). Grund: Die Volltextsuche
-    verknüpft die Wörter mit ODER und liefert deshalb fast immer irgendetwas.
-    Bei gleichem Gewicht und langen Listen schlägt ein Dokument, das in beiden
-    Listen mittelmäßig steht, den klaren ersten Platz der Vektorsuche
-    (gemessen in docs/messung_synthetisch_bge-m3.md).
+    Die Volltextsuche zählt nur dort, wo ein Abschnitt alle Suchwörter enthält, dann
+    aber mehr als die Vektorsuche (`GEWICHTE`): So findet eine Rechnungsnummer ihr
+    Dokument, auch wenn die Vektorsuche mit der Nummer nichts anfangen kann. Treffer
+    auf einzelne Wörter liefert die ODER-Suche fast immer. Zählen sie mit, verdrängt
+    ein Dokument, das in beiden Listen mittelmäßig steht, den klaren ersten Platz der
+    Vektorsuche (gemessen in docs/messung_synthetisch_bge-m3.md und
+    docs/messung_synthetisch_hart.md).
 
     `erlaubt` bekommt einen Indexpfad und sagt, ob die Datei in die Rangfolge darf
     (Rechteprüfung). Nicht erlaubte Dateien zählen nicht mit, auch nicht beim Rang.
@@ -117,8 +124,12 @@ def suche_dokumente(
     tiefe = max(tiefe, k)
     kandidaten = max(60, tiefe * 8)
     ids: dict[str, list[int]] = {}
+    vollstaendig: set[int] = set()  # Abschnitte, die alle Suchwörter enthalten
     if modus in ("hybrid", "volltext"):
-        ids["volltext"] = [i for i, _ in speicher.volltext_suche(fts_anfrage(frage), kandidaten)]
+        mit_allen = [i for i, _ in speicher.volltext_suche(fts_anfrage(frage, alle=True), kandidaten)]
+        vollstaendig = set(mit_allen)
+        einzelne = [i for i, _ in speicher.volltext_suche(fts_anfrage(frage), kandidaten)]
+        ids["volltext"] = mit_allen + [i for i in einzelne if i not in vollstaendig]
     if modus in ("hybrid", "vektor") and einbetter is not None and speicher.dimension:
         vektor = einbetter.einbetten([frage])[0]
         ids["vektor"] = [i for i, _ in speicher.vektor_suche(vektor, kandidaten)]
@@ -128,7 +139,6 @@ def suche_dokumente(
     quellen: dict[str, dict[str, int]] = {}
     fundstelle: dict[str, tuple[float, int]] = {}  # je Dokument: (Beitrag, Abschnitt) der besten Stelle
     for name, liste in ids.items():
-        gewicht = gewichte.get(name, 1.0)
         rang = 0
         gesehen: set[str] = set()
         for abschnitt_id in liste:
@@ -141,6 +151,8 @@ def suche_dokumente(
                 continue
             gesehen.add(pfad)
             rang += 1
+            schluessel = "volltext_alle" if name == "volltext" and abschnitt_id in vollstaendig else name
+            gewicht = gewichte.get(schluessel, gewichte.get(name, 1.0))
             beitrag = gewicht / (RRF_K + rang)
             punkte[pfad] = punkte.get(pfad, 0.0) + beitrag
             quellen.setdefault(pfad, {})[name] = rang
@@ -148,7 +160,8 @@ def suche_dokumente(
                 fundstelle[pfad] = (beitrag, abschnitt_id)
             if rang == tiefe:
                 break
-    beste = sorted(punkte, key=lambda p: (-punkte[p], p))[:k]
+    # Bei gleichen Punkten (etwa Volltexttreffer, die nur auffüllen) entscheidet der Volltextrang.
+    beste = sorted(punkte, key=lambda p: (-punkte[p], quellen[p].get("volltext", 10**9), p))[:k]
     ergebnis = []
     for pfad in beste:
         abschnitt_id = fundstelle[pfad][1]

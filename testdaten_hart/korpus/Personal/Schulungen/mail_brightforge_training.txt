@@ -1,0 +1,29 @@
+From: Callum Whitaker <c.whitaker@brightforge.example>
+To: Dominik Pölzl <d.poelzl@achleitner-metallbau.example>
+Cc: service@brightforge.example
+Date: Thu, 22 Feb 2024
+Subject: RE: PX-3015 commissioning and operator training - dates
+
+Hi Dominik,
+
+thanks for confirming that the foundation and the compressed air line are ready.
+
+Here is the plan from our side:
+- Mon 4 March: machine leaves Sheffield, delivery to your works expected Thu 7 March (haulier will call the day before)
+- Fri 8 March: our fitter Owen positions and levels the table, connects extraction unit
+- Mon 11 and Tue 12 March: commissioning and operator training with me, 8.00 to 16.00 both days
+- Wed 13 March morning: spare half day for open questions, I fly back from Graz at 15.40
+
+Training is included in the order for up to four operators. Please make sure everyone has safety boots, glasses and hearing protection, and that at least two plates of 10 mm and one of 25 mm mild steel are available for the test cuts. A laptop with the nesting software installed would help - licence key is in my mail of 15 Feb.
+
+Could you recommend a hotel near the works for three nights (10 to 13 March)? Nothing fancy.
+
+One more thing: the training is held in English. If needed I can speak slowly, and the manual is available in German (PDF, 212 pages) - link follows separately.
+
+Best regards
+Callum
+
+Callum Whitaker
+Field Service Engineer
+Brightforge Tooling Ltd., Sheffield
+Tel. +44 114 555 0172
