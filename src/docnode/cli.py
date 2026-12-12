@@ -1,4 +1,4 @@
-"""Kommandozeile: docnode modell-laden | indexieren | suchen | auswerten."""
+"""Kommandozeile: docnode modell-laden | indexieren | suchen | auswerten | dienst."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ from . import netzsperre
 from .einbettung import STANDARD_MODELLPFAD, erzeuge_einbetter
 
 STANDARD_DB = "index/docnode.db"
+STANDARD_DIENST_DB = "index/dienst.db"
+STANDARD_PORT = 8765
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="docnode", description="Lokale Dokumentensuche, Phase 0")
+    p = argparse.ArgumentParser(prog="docnode", description="Lokale Dokumentensuche")
     befehle = p.add_subparsers(dest="befehl", required=True)
 
     m = befehle.add_parser("modell-laden", help="BGE-M3 einmalig lokal ablegen (einziger Netzwerkzugriff)")
@@ -41,7 +43,61 @@ def _parser() -> argparse.ArgumentParser:
     a.add_argument("--kennzeichnung", default="",
                    help='Datengrundlage im Bericht nennen, z. B. "synthetischer Korpus"')
     a.add_argument("--ziel", type=float, default=0.8, help="Zielwert Top 5 (Standard 0.8)")
+
+    d = befehle.add_parser("dienst", help="Lokalen Dienst mit Web-Oberfläche starten")
+    d.add_argument("--db", default=STANDARD_DIENST_DB)
+    d.add_argument("--einbetter", choices=["bge-m3", "hash", "keiner"], default="bge-m3")
+    d.add_argument("--modell", default=str(STANDARD_MODELLPFAD))
+    d.add_argument("--port", type=int, default=STANDARD_PORT)
+    d.add_argument("--ordner", action="append", default=[], metavar="PFAD",
+                   help="Quellordner aufnehmen (mehrfach möglich); wird nur gelesen")
+    d.add_argument("--ohne-ocr", action="store_true")
+    d.add_argument("--abgleich-sekunden", type=float, default=300.0,
+                   help="Abstand des regelmäßigen Abgleichs (Standard 300)")
+    d.add_argument("--kein-browser", action="store_true", help="Den Browser nicht selbst öffnen")
     return p
+
+
+def _dienst(args) -> int:
+    """Startet den Dienst und blockiert, bis er mit Strg+C beendet wird."""
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from .dienst import Dienst, QuellenFehler
+    from .web import erzeuge_app
+
+    try:
+        dienst = Dienst(args.db, einbetter_name=args.einbetter, modellpfad=Path(args.modell),
+                        mit_ocr=not args.ohne_ocr, abgleich_sekunden=args.abgleich_sekunden)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    bekannt = {o.pfad for o in dienst.quellordner()}
+    for ordner in args.ordner:
+        pfad = Path(ordner).expanduser().resolve()
+        if str(pfad) in bekannt:
+            continue
+        try:
+            dienst.ordner_hinzufuegen(str(pfad))
+        except QuellenFehler as fehler:
+            print(fehler, file=sys.stderr)
+            dienst.stoppen()
+            return 2
+    dienst.starten()
+    adresse = f"http://127.0.0.1:{args.port}"
+    print(f"docnode läuft unter {adresse} (beenden mit Strg+C)", flush=True)
+    if not args.kein_browser:
+        zeitgeber = threading.Timer(1.0, webbrowser.open, args=(adresse,))
+        zeitgeber.daemon = True
+        zeitgeber.start()
+    try:
+        uvicorn.run(erzeuge_app(dienst, port=args.port), host="127.0.0.1", port=args.port,
+                    log_level="warning")
+    finally:
+        dienst.stoppen()
+    return 0
 
 
 def _einbetter_zum_index(speicher):
@@ -65,6 +121,9 @@ def main(argv: list[str] | None = None) -> int:
     # Ab hier gilt: kein Netzwerkzugriff zur Laufzeit.
     netzsperre.sperren()
     from .speicher import Speicher
+
+    if args.befehl == "dienst":
+        return _dienst(args)
 
     if args.befehl == "indexieren":
         from .pipeline import indexiere, pruefe_trennung

@@ -1,0 +1,71 @@
+"""Netzsperre: nach außen zu, auf dem eigenen Rechner offen."""
+
+from __future__ import annotations
+
+import os
+import socket
+
+import pytest
+
+from docnode import netzsperre
+
+
+@pytest.fixture
+def gesperrt():
+    netzsperre.sperren()
+    yield
+    netzsperre.freigeben()
+
+
+@pytest.mark.parametrize("adresse", [("127.0.0.1", 80), ("127.8.9.1", 1), ("localhost", 80),
+                                      ("LOCALHOST", 80)])
+def test_loopback_ist_lokal_v4(adresse):
+    assert netzsperre.ist_lokal(socket.AF_INET, adresse)
+
+
+def test_loopback_ist_lokal_v6():
+    assert netzsperre.ist_lokal(socket.AF_INET6, ("::1", 80, 0, 0))
+    assert netzsperre.ist_lokal(socket.AF_INET6, ("::ffff:127.0.0.1", 80, 0, 0))
+
+
+@pytest.mark.parametrize("adresse", [("192.0.2.1", 443), ("10.0.0.5", 80), ("0.0.0.0", 80),
+                                      ("example.org", 443), ("127.0.0.1.example.org", 80),
+                                      ("localhost.example.org", 80), ("169.254.1.1", 80), None, ()])
+def test_alles_andere_ist_nicht_lokal(adresse):
+    assert not netzsperre.ist_lokal(socket.AF_INET, adresse)
+    assert not netzsperre.ist_lokal(socket.AF_INET6, ("2001:db8::1", 80, 0, 0))
+
+
+def test_verbindung_zum_eigenen_rechner_bleibt_erlaubt(gesperrt):
+    lauscher = socket.socket()
+    lauscher.bind(("127.0.0.1", 0))
+    lauscher.listen(1)
+    try:
+        with socket.create_connection(lauscher.getsockname(), timeout=2):
+            pass
+    finally:
+        lauscher.close()
+
+
+def test_verbindung_nach_aussen_bleibt_gesperrt(gesperrt):
+    with pytest.raises(netzsperre.NetzwerkGesperrt):
+        socket.create_connection(("192.0.2.1", 443), timeout=0.2)
+    s = socket.socket()
+    try:
+        with pytest.raises(netzsperre.NetzwerkGesperrt):
+            s.connect_ex(("192.0.2.1", 443))
+    finally:
+        s.close()
+
+
+def test_proxy_angaben_verschwinden_waehrend_der_sperre(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    netzsperre.sperren()
+    try:
+        assert "HTTPS_PROXY" not in os.environ and "http_proxy" not in os.environ
+        assert os.environ["HF_HUB_OFFLINE"] == "1"
+    finally:
+        netzsperre.freigeben()
+    assert os.environ["HTTPS_PROXY"] == "http://127.0.0.1:9"
+    assert os.environ["http_proxy"] == "http://127.0.0.1:9"

@@ -1,3 +1,3 @@
-"""docnode - lokale Dokumentensuche, Phase 0 (Machbarkeitstest)."""
+"""docnode - lokale Dokumentensuche."""
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"

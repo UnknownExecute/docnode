@@ -1,7 +1,8 @@
 # docnode
 
-Lokale Dokumentensuche für KMU. Stand: Phase 0 (Machbarkeitstest, keine Oberfläche).
-Umfang und Aufbau stehen in `docs/architektur.md`.
+Lokale Dokumentensuche für KMU. Stand: Phase 1 (lokaler Dienst mit Web-Oberfläche für den
+Einzelplatz) auf der Pipeline aus Phase 0. Umfang und Aufbau stehen in `docs/architektur.md`,
+die HTTP-Schnittstelle in `docs/schnittstelle.md`.
 
 ## Feste Regeln
 
@@ -10,7 +11,9 @@ Umfang und Aufbau stehen in `docs/architektur.md`.
    (`pipeline.pruefe_trennung` erzwingt das).
 2. **Kein Netzwerkzugriff zur Laufzeit.** Die einzige Ausnahme ist `docnode modell-laden`
    (`einbettung.lade_modell`). Alle anderen Befehle rufen zuerst `netzsperre.sperren()` auf.
-   Keine Telemetrie, keine Cloud-Dienste.
+   Keine Telemetrie, keine Cloud-Dienste. Verbindungen auf dem eigenen Rechner (Loopback) sind
+   kein Netzwerkzugriff in diesem Sinn: Der Dienst lauscht nur auf 127.0.0.1, und die Oberfläche
+   lädt nichts von außen (keine CDN-Skripte, keine fremden Schriften).
 3. **Python, jede Stufe als eigenes Modul mit Tests.** Neue Funktion heißt neuer Test.
 4. **Die Module reden nur über die Typen in `src/docnode/typen.py` miteinander.**
    SQL steht ausschließlich in `speicher.py`.
@@ -24,7 +27,7 @@ Umfang und Aufbau stehen in `docs/architektur.md`.
 ```bash
 uv venv --python 3.12 .venv && . .venv/bin/activate
 uv pip install -e ".[dev]"            # ohne Modell
-uv pip install -e ".[dev,modell]"     # mit BGE-M3 (zieht PyTorch nach)
+uv pip install -e ".[dev,modell]"     # mit BGE-M3 (zieht PyTorch nach); dev enthält die Dienst-Pakete
 # Systempakete: tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng ghostscript
 
 pytest -q                             # alle Tests (OCR-Tests überspringen sich ohne Tesseract)
@@ -33,6 +36,11 @@ docnode modell-laden                  # einmalig, braucht huggingface.co
 docnode indexieren korpus             # Standard: --db index/docnode.db --einbetter bge-m3
 docnode suchen "Kündigungsfrist Lagerhalle"
 docnode auswerten --fragen fragen.csv --bericht docs/messung.md
+
+# Dienst mit Web-Oberfläche (Standard: --db index/dienst.db --port 8765, nur 127.0.0.1)
+docnode dienst --ordner testdaten/korpus
+cd oberflaeche && npm ci && npm run build   # Oberfläche neu bauen (Ausgabe: src/docnode/web_statisch/)
+cd oberflaeche && npm test                  # Tests der Oberfläche
 
 # Synthetischer Korpus (liegt fertig unter testdaten/)
 python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
@@ -46,4 +54,7 @@ docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichn
   Modell für Tests. Beide sagen nichts über die Bedeutungssuche.
 - Ein Index merkt sich seinen Einbetter. Für einen anderen Einbetter eine neue Indexdatei nehmen.
 - Tesseract-Prozesse laufen mit `OMP_THREAD_LIMIT=1`, sonst blockieren sie sich gegenseitig.
+- Der Dienst hält mehrere Quellordner in einem Index. Indexpfade beginnen mit der Kennung des
+  Ordners (`korpus/Verträge/x.pdf`). `pipeline.indexiere` bekommt dafür `speicher.Bereich`.
+- Nach Änderungen an `oberflaeche/` neu bauen und `src/docnode/web_statisch/` mit einchecken.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

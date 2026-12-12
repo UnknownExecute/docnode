@@ -1,0 +1,266 @@
+"""HTTP-Schnittstelle des Dienstes und Auslieferung der Oberfläche.
+
+Die Routen stehen in docs/schnittstelle.md. Der Dienst lauscht nur auf dem
+eigenen Rechner. Trotzdem kann jede Webseite im Browser versuchen, ihn
+anzusprechen. Der Schutz hier prüft deshalb bei jeder Anfrage den Host-Kopf und
+bei schreibenden Anfragen Inhaltstyp und Ursprung.
+"""
+
+from __future__ import annotations
+
+import mimetypes
+from pathlib import Path
+from typing import Callable, Literal
+
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from . import oeffnen, verzeichnisse
+from .dienst import Dienst, OrdnerInArbeit
+from .quellen import QuellenFehler
+
+STATISCH = Path(__file__).parent / "web_statisch"
+ERLAUBTE_RECHNER = ("127.0.0.1", "localhost", "[::1]")
+CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self'; frame-src 'self'; "
+       "object-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+# Im Browser anzeigbar. Alles andere wird als Download ausgeliefert.
+_ANZEIGBAR = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+              ".png": "image/png", ".bmp": "image/bmp", ".tif": "image/tiff", ".tiff": "image/tiff"}
+
+_HINWEISSEITE = """<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>docnode</title></head>
+<body><h1>docnode läuft</h1>
+<p>Die Oberfläche ist noch nicht gebaut. Bitte einmal ausführen:</p>
+<pre>cd oberflaeche &amp;&amp; npm ci &amp;&amp; npm run build</pre>
+<p>Die Schnittstelle ist unter <code>/api/stand</code> erreichbar.</p></body></html>"""
+
+
+class Fehler(Exception):
+    def __init__(self, status: int, meldung: str):
+        self.status = status
+        self.meldung = meldung
+
+
+class OrdnerNeu(BaseModel):
+    pfad: str
+
+
+class Oeffnen(BaseModel):
+    pfad: str
+    ziel: Literal["datei", "ordner"] = "datei"
+
+
+def _antwort(status: int, meldung: str) -> JSONResponse:
+    return JSONResponse({"fehler": meldung}, status_code=status)
+
+
+class Schutz:
+    """ASGI-Schicht: Host-Prüfung, Prüfung schreibender Anfragen, Sicherheitsköpfe."""
+
+    def __init__(self, app, port: int | None = None):
+        self.app = app
+        self.port = port
+
+    def _host_erlaubt(self, host: str) -> bool:
+        host = host.strip().lower()
+        rechner, port = host, None
+        if host.startswith("["):
+            ende = host.find("]")
+            rechner, rest = host[: ende + 1], host[ende + 1:]
+            port = rest[1:] if rest.startswith(":") else None
+        elif ":" in host:
+            rechner, port = host.rsplit(":", 1)
+        if rechner not in ERLAUBTE_RECHNER:
+            return False
+        if self.port is None:
+            return True
+        return (port or "80") == str(self.port)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        koepfe = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        host = koepfe.get("host", "")
+        ablehnung = None
+        if not self._host_erlaubt(host):
+            ablehnung = "Dieser Dienst antwortet nur auf dem eigenen Rechner."
+        elif scope["path"].startswith("/api/") and koepfe.get("sec-fetch-site") == "cross-site":
+            ablehnung = "Anfragen von fremden Seiten sind nicht erlaubt."
+        elif scope["method"] not in ("GET", "HEAD", "OPTIONS"):
+            ursprung = koepfe.get("origin")
+            inhaltstyp = koepfe.get("content-type", "").split(";")[0].strip().lower()
+            if ursprung is not None and ursprung.lower() != f"http://{host.lower()}":
+                ablehnung = "Anfragen von fremden Seiten sind nicht erlaubt."
+            elif inhaltstyp != "application/json":
+                ablehnung = "Schreibende Anfragen brauchen den Inhaltstyp application/json."
+        elif scope["method"] == "OPTIONS":
+            ablehnung = "Nicht erlaubt."
+        if ablehnung:
+            return await self._mit_koepfen(_antwort(403, ablehnung), scope)(scope, receive, send)
+
+        async def sende(nachricht):
+            if nachricht["type"] == "http.response.start":
+                nachricht = dict(nachricht, headers=self._ergaenze(nachricht.get("headers", []), scope))
+            await send(nachricht)
+
+        await self.app(scope, receive, sende)
+
+    def _mit_koepfen(self, antwort: Response, scope):
+        async def app(scope_, receive, send):
+            async def sende(nachricht):
+                if nachricht["type"] == "http.response.start":
+                    nachricht = dict(nachricht, headers=self._ergaenze(nachricht.get("headers", []), scope))
+                await send(nachricht)
+            await antwort(scope_, receive, sende)
+        return app
+
+    @staticmethod
+    def _ergaenze(koepfe, scope) -> list:
+        koepfe = list(koepfe)
+        vorhanden = {k.lower() for k, _ in koepfe}
+        zusatz = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer")]
+        inhaltstyp = next((v for k, v in koepfe if k.lower() == b"content-type"), b"")
+        # Die PDF-Anzeige des Browsers verträgt keine einschränkende Richtlinie auf dem PDF selbst.
+        if not (scope["path"] == "/api/datei" and inhaltstyp.startswith(b"application/pdf")):
+            zusatz.append((b"content-security-policy", CSP.encode()))
+        if scope["path"].startswith("/api/"):
+            zusatz.append((b"cache-control", b"no-store"))
+        return koepfe + [(k, v) for k, v in zusatz if k not in vorhanden]
+
+
+def erzeuge_app(
+    dienst: Dienst,
+    *,
+    port: int | None = None,
+    oeffner: Callable[[Path, str], None] = oeffnen.oeffne,
+    statisch: Path = STATISCH,
+) -> FastAPI:
+    # Die eingebaute Dokumentationsseite lädt Skripte von einem CDN, deshalb ist sie aus.
+    app = FastAPI(title="docnode", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(Schutz, port=port)
+
+    @app.exception_handler(Fehler)
+    def _fehler(_: Request, fehler: Fehler):
+        return _antwort(fehler.status, fehler.meldung)
+
+    @app.exception_handler(RequestValidationError)
+    def _ungueltig(_: Request, fehler: RequestValidationError):
+        felder = ", ".join(sorted({str(e["loc"][-1]) for e in fehler.errors() if e.get("loc")}))
+        return _antwort(400, f"Ungültige Anfrage ({felder})." if felder else "Ungültige Anfrage.")
+
+    @app.exception_handler(StarletteHTTPException)
+    def _http(_: Request, fehler: StarletteHTTPException):
+        meldungen = {404: "Nicht gefunden.", 405: "Diese Anfrage ist hier nicht erlaubt."}
+        return _antwort(fehler.status_code, meldungen.get(fehler.status_code, str(fehler.detail)))
+
+    def _datei_oder_404(pfad: str) -> Path:
+        ziel = dienst.datei_pfad(pfad)
+        if ziel is None:
+            raise Fehler(404, "Diese Datei steht nicht im Index oder ist nicht mehr vorhanden.")
+        return ziel
+
+    @app.get("/api/stand")
+    def stand():
+        return dienst.stand()
+
+    @app.get("/api/ordner")
+    def ordner_liste():
+        return dienst.ordner_liste()
+
+    @app.post("/api/ordner", status_code=201)
+    def ordner_neu(koerper: OrdnerNeu):
+        try:
+            return dienst.ordner_hinzufuegen(koerper.pfad)
+        except QuellenFehler as fehler:
+            raise Fehler(400, str(fehler)) from fehler
+
+    @app.delete("/api/ordner/{kennung}", status_code=204)
+    def ordner_weg(kennung: str):
+        try:
+            dienst.ordner_entfernen(kennung)
+        except KeyError:
+            raise Fehler(404, f"Den Ordner „{kennung}“ gibt es nicht.") from None
+        except OrdnerInArbeit as fehler:
+            raise Fehler(409, str(fehler)) from fehler
+        return Response(status_code=204)
+
+    @app.post("/api/ordner/{kennung}/abgleich", status_code=202)
+    def ordner_abgleich(kennung: str):
+        try:
+            dienst.abgleich_anstossen(kennung)
+        except KeyError:
+            raise Fehler(404, f"Den Ordner „{kennung}“ gibt es nicht.") from None
+        return {"angestossen": kennung}
+
+    @app.get("/api/verzeichnisse")
+    def verzeichnis_liste(pfad: str | None = None):
+        try:
+            return verzeichnisse.liste(pfad)
+        except verzeichnisse.VerzeichnisFehler as fehler:
+            raise Fehler(400, str(fehler)) from fehler
+
+    @app.get("/api/suche")
+    def suche(q: str = "", modus: Literal["hybrid", "volltext", "vektor"] = "hybrid",
+              k: int = Query(20, ge=1, le=50)):
+        try:
+            return dienst.suche(q, modus=modus, k=k)
+        except ValueError as fehler:
+            raise Fehler(400, str(fehler)) from fehler
+
+    @app.get("/api/vorschau")
+    def vorschau(pfad: str, seite: int | None = Query(None, ge=1), abschnitt: int | None = None,
+                 q: str | None = None):
+        ergebnis = dienst.vorschau(pfad, seite, abschnitt, q)
+        if ergebnis is None:
+            raise Fehler(404, "Diese Datei steht nicht im Index.")
+        return ergebnis
+
+    @app.get("/api/datei")
+    def datei(pfad: str):
+        ziel = _datei_oder_404(pfad)
+        typ = _ANZEIGBAR.get(ziel.suffix.lower())
+        return FileResponse(
+            ziel,
+            media_type=typ or mimetypes.guess_type(ziel.name)[0] or "application/octet-stream",
+            filename=ziel.name,
+            content_disposition_type="inline" if typ else "attachment",
+        )
+
+    @app.post("/api/oeffnen", status_code=204)
+    def oeffne(koerper: Oeffnen):
+        ziel = _datei_oder_404(koerper.pfad)
+        try:
+            oeffner(ziel, koerper.ziel)
+        except Exception as fehler:
+            raise Fehler(500, f"Die Datei ließ sich nicht öffnen ({type(fehler).__name__}).") from fehler
+        return Response(status_code=204)
+
+    @app.get("/api/fehler")
+    def fehlerliste():
+        return dienst.fehlerliste()
+
+    @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
+    def api_unbekannt(rest: str):
+        raise Fehler(404, "Nicht gefunden.")
+
+    @app.get("/{rest:path}")
+    def oberflaeche(rest: str):
+        wurzel = Path(statisch).resolve()
+        start = wurzel / "index.html"
+        if not start.is_file():
+            return HTMLResponse(_HINWEISSEITE)
+        if rest:
+            ziel = (wurzel / rest).resolve()
+            if wurzel in ziel.parents and ziel.is_file():
+                # Gebaute Dateien tragen eine Prüfsumme im Namen und dürfen im Browser bleiben.
+                dauerhaft = "assets" in ziel.relative_to(wurzel).parts
+                return FileResponse(ziel, headers={
+                    "Cache-Control": "public, max-age=31536000, immutable" if dauerhaft else "no-cache"})
+            if "." in rest.rsplit("/", 1)[-1]:
+                raise Fehler(404, "Nicht gefunden.")
+        return FileResponse(start, headers={"Cache-Control": "no-cache"})
+
+    return app
