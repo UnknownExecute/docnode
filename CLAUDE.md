@@ -37,7 +37,7 @@ docnode auswerten --fragen fragen.csv --bericht docs/messung.md
 # Synthetischer Korpus (liegt fertig unter testdaten/)
 python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
 docnode indexieren testdaten/korpus --db index/synth.db
-docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db
+docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichnung "synthetischer Korpus"
 ```
 
 ## Hinweise
