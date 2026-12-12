@@ -29,7 +29,9 @@ dev = ["pytest>=8", "reportlab>=4", "pillow>=10", "img2pdf>=0.5",
 dienst = ["fastapi>=0.115", "uvicorn>=0.30", "watchdog>=4"]
 # Claude-Anbindung (`docnode mcp`): Index als MCP-Server für Claude Desktop
 claude = ["mcp>=2,<3"]
-# Rechtetest gegen eine Samba-Testumgebung (werkzeuge/rechtetest, kein Teil von docnode)
+# Rechteabgleich mit Dateiserver und Verzeichnis (`docnode rechte-abgleich`, Phase 3)
+domaene = ["smbprotocol>=1.15", "ldap3>=2.9", "impacket>=0.12"]
+# Älterer Name derselben Pakete
 rechtetest = ["smbprotocol>=1.15", "ldap3>=2.9", "impacket>=0.12"]
 
 [project.scripts]

@@ -1,4 +1,4 @@
-"""Windows-Rechte über SMB lesen (Prototyp für den Rechtetest, nicht Teil von docnode).
+"""Windows-Rechte über SMB lesen. Nur der Hilfsprozess `rechte_leser.py` lädt dieses Modul.
 
 Liest von einer Freigabe je Datei und Ordner die Sicherheitsbeschreibung (Besitzer und
 Zugriffsliste) im Binärformat, wie `docnode.acl.lies` es versteht. Läuft unter Linux
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import dataclass, field
+from collections.abc import Callable
 
 from smbprotocol.connection import Connection
 from smbprotocol.exceptions import SMBResponseException
@@ -33,25 +33,19 @@ from smbprotocol.open import (
 from smbprotocol.session import Session
 from smbprotocol.tree import TreeConnect
 
+from .typen import Rechtebaum
+
 _BESITZER_GRUPPE_DACL = 0x1 | 0x2 | 0x4
 _TEILEN = ShareAccess.FILE_SHARE_READ | ShareAccess.FILE_SHARE_WRITE | ShareAccess.FILE_SHARE_DELETE
 _READ_CONTROL = 0x00020000
-
-
-@dataclass
-class Baum:
-    """Ergebnis eines Durchlaufs: Pfade relativ zur Freigabe mit '/' als Trenner,
-    Ordner mit '/' am Ende, die Wurzel als leerer Text."""
-
-    rechte: dict[str, bytes] = field(default_factory=dict)
-    fehler: dict[str, str] = field(default_factory=dict)
-    sekunden: float = 0.0
 
 
 class Freigabe:
     """Eine angemeldete Verbindung zu einer Freigabe."""
 
     def __init__(self, server: str, freigabe: str, benutzer: str, kennwort: str, port: int = 445):
+        """Meldet sich an (NTLM oder Kerberos, je nach Umgebung). Die Sitzung ist signiert und,
+        wo der Server es kann, verschlüsselt (Vorgabe der Bibliothek)."""
         self.verbindung = Connection(uuid.uuid4(), server, port)
         self.verbindung.connect(timeout=15)
         try:
@@ -141,15 +135,23 @@ class Freigabe:
         return True
 
     # --- ganzer Baum -------------------------------------------------------
-    def lies_baum(self) -> Baum:
-        """Rechte aller Ordner und Dateien der Freigabe."""
-        baum = Baum()
+    def lies_baum(self, je_pfad: Callable[[str, bytes], None] | None = None) -> Rechtebaum:
+        """Rechte aller Ordner und Dateien der Freigabe. Mit `je_pfad` wird jeder Pfad
+        sofort gemeldet und nicht im Ergebnis gesammelt (für große Freigaben)."""
+        baum = Rechtebaum()
+
+        def merke(pfad: str, daten: bytes) -> None:
+            if je_pfad is None:
+                baum.rechte[pfad] = daten
+            else:
+                je_pfad(pfad, daten)
+
         beginn = time.perf_counter()
         offen = [""]
         while offen:
             ordner = offen.pop()
             try:
-                baum.rechte[ordner] = self.beschreibung(ordner, True)
+                merke(ordner, self.beschreibung(ordner, True))
                 eintraege = self.liste(ordner)
             except SMBResponseException as fehler:
                 baum.fehler[ordner] = type(fehler).__name__
@@ -160,7 +162,7 @@ class Freigabe:
                     offen.append(pfad + "/")
                     continue
                 try:
-                    baum.rechte[pfad] = self.beschreibung(pfad, False)
+                    merke(pfad, self.beschreibung(pfad, False))
                 except SMBResponseException as fehler:
                     baum.fehler[pfad] = type(fehler).__name__
         baum.sekunden = time.perf_counter() - beginn
@@ -184,17 +186,3 @@ def freigaberechte(server: str, freigabe: str, benutzer: str, kennwort: str, dom
     finally:
         dce.disconnect()
 
-
-def freigaberechte_samba_lokal(freigabe: str) -> bytes:
-    """Ersatzweg nur für die Testumgebung: liest die Rechte der Freigabe auf dem
-    Samba-Rechner selbst (`sharesec`) und wandelt sie ins Binärformat. Samba als
-    Domänencontroller gibt sie über srvsvc nicht heraus."""
-    import subprocess
-
-    sddl = subprocess.run(["sharesec", freigabe, "--viewsddl"], check=True, capture_output=True,
-                          text=True).stdout.strip()
-    programm = ("import sys; from samba.dcerpc import security; from samba.ndr import ndr_pack; "
-                "sys.stdout.buffer.write(ndr_pack(security.descriptor.from_sddl(sys.argv[1], "
-                "security.dom_sid('S-1-5-21-0-0-0'))))")
-    return subprocess.run(["/usr/bin/python3.12", "-c", programm, sddl], check=True,
-                          capture_output=True).stdout

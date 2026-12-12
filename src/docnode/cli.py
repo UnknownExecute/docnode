@@ -115,6 +115,16 @@ def _parser() -> argparse.ArgumentParser:
                    help="Abstand des regelmäßigen Abgleichs (Standard 300)")
     d.add_argument("--kein-browser", action="store_true", help="Den Browser nicht selbst öffnen")
 
+    r = befehle.add_parser(
+        "rechte-abgleich",
+        help="Phase 3: Windows-Rechte der Freigaben und Konten der Domäne in den Index übernehmen. "
+             "Nur ein Hilfsprozess spricht dabei mit Dateiserver und Verzeichnis")
+    r.add_argument("--db", default=STANDARD_DIENST_DB)
+    r.add_argument("--einstellungen", required=True, metavar="DATEI",
+                   help="Server, Freigaben und Dienstkonto als TOML (Aufbau: docs/rechtepruefung.md)")
+    r.add_argument("--alle-minuten", type=float, default=0.0, metavar="N",
+                   help="Den Abgleich alle N Minuten wiederholen, bis Strg+C (Standard: einmal)")
+
     c = befehle.add_parser(
         "mcp", help="Claude-Anbindung: Index als MCP-Server für Claude Desktop (sendet "
                     "Trefferinhalte an Anthropic, deshalb nur mit --an-claude-freigeben)")
@@ -209,6 +219,46 @@ def _mcp(args) -> int:
         if rechte_speicher is not None:
             rechte_speicher.schliessen()
     return 0
+
+
+def _rechte_abgleich(args) -> int:
+    """Liest Rechte und Konten über den Hilfsprozess und schreibt sie in den Index."""
+    import time
+
+    from . import rechteabgleich
+    from .speicher import Speicher
+
+    if not Path(args.db).is_file():
+        print(f"Index {args.db} nicht gefunden. Zuerst `docnode dienst` oder "
+              "`docnode indexieren` ausführen.", file=sys.stderr)
+        return 2
+    try:
+        auftrag, kennwort_datei = rechteabgleich.lade_einstellungen(args.einstellungen)
+        kennwort = rechteabgleich.lies_kennwort(kennwort_datei)
+    except rechteabgleich.EinstellungsFehler as fehler:
+        print(str(fehler), file=sys.stderr)
+        return 2
+    speicher = Speicher(args.db)
+    try:
+        while True:
+            ergebnis = rechteabgleich.gleiche_ab(speicher, auftrag, kennwort)
+            for kennung, z in ergebnis.freigaben.items():
+                print(f"{kennung}: {z['pfade']} Pfade in {z['sekunden']:.1f} s, {z['geaendert']} geändert, "
+                      f"{z['entfernt']} entfernt, {z['nicht_lesbar']} nicht lesbar, "
+                      f"{z['verschiedene']} verschiedene Zugriffslisten. Freigaberechte: {z['freigaberechte']}")
+            if auftrag.verzeichnis:
+                print(f"Konten: {ergebnis.konten} gelesen, davon {ergebnis.konten_gesperrt} gesperrt, "
+                      f"{ergebnis.konten_entfernt} nicht mehr im Verzeichnis")
+            for meldung in ergebnis.fehler:
+                print(f"Fehler: {meldung}", file=sys.stderr)
+            if args.alle_minuten <= 0:
+                return 0 if ergebnis.in_ordnung else 1
+            sys.stdout.flush()
+            time.sleep(args.alle_minuten * 60)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        speicher.schliessen()
 
 
 def _dienst(args) -> int:
@@ -395,6 +445,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.befehl == "mcp":
         return _mcp(args)
+    if args.befehl == "rechte-abgleich":
+        return _rechte_abgleich(args)
 
     if args.befehl == "indexieren":
         from .pipeline import indexiere, pruefe_trennung

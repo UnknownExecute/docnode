@@ -23,9 +23,11 @@ Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
    Die Claude-Anbindung (`docnode mcp`) ist kein Netzwerkzugriff von docnode, der Prozess bleibt
    gesperrt. Aber ihre Antworten gehen über Claude an Anthropic. Sie startet deshalb nur mit
    `--an-claude-freigeben`, ist kein Teil des Dienstes und öffnet den Index nur lesend.
-   Für Phase 3 entschieden (12.12.2026): Der Rechteabgleich darf als eigener Hilfsprozess mit
-   Dateiserver (SMB) und Verzeichnis (LDAP) im Firmennetz sprechen, nur mit den eingetragenen
-   Servern. Der Hauptprozess bleibt gesperrt. Gebaut ist dieser Hilfsprozess noch nicht.
+   Dritte Ausnahme (entschieden 12.12.2026): `docnode rechte-abgleich` liest Windows-Rechte vom
+   Dateiserver (SMB) und Konten aus dem Verzeichnis (LDAPS). Auch hier bleibt der Hauptprozess
+   gesperrt. Nur der Hilfsprozess `rechte_leser.py` baut Verbindungen auf, und er sperrt sich selbst
+   auf die in den Einstellungen eingetragenen Server und Ports. Das Kennwort des Dienstkontos
+   steht nie in den Einstellungen, im Repository oder im Index.
 3. **Python, jede Stufe als eigenes Modul mit Tests.** Neue Funktion heißt neuer Test.
 4. **Die Module reden nur über die Typen in `src/docnode/typen.py` miteinander.**
    SQL steht ausschließlich in `speicher.py`.
@@ -67,6 +69,11 @@ docnode klassifizierung [--laden schema.json]                   # Stufen und Reg
 docnode lenken Personal --als-ordner --freigeben --pruefdatum 31.12.2027   # Freigabe und Prüfdatum
 docnode lenkung-import liste.csv --quelle "Name der Quelle" [--nur-pruefen]  # aus anderem Programm
 
+# Rechteabgleich (Phase 3): Windows-Rechte und Konten in den Index, Anleitung in docs/rechtepruefung.md
+uv pip install -e ".[dev,domaene]"    # Bibliotheken für SMB und LDAP
+DOCNODE_DIENSTKONTO_KENNWORT=... docnode rechte-abgleich --db index/dienst.db --einstellungen rechte.toml
+docnode mcp --db index/dienst.db --an-claude-freigeben --windows-rechte   # Treffer nach diesen Rechten
+
 # Synthetischer Korpus (liegt fertig unter testdaten/)
 python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
 docnode indexieren testdaten/korpus --db index/synth.db
@@ -103,12 +110,13 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   Prüfdatum stehen in `lenkung` (nur anfügen, `lenkung.py`). Angaben aus einem anderen Programm
   kommen nur über `lenkung.importiere` herein und tragen dessen Namen als `herkunft`. Eine feste
   Anbindung an ein bestimmtes Programm gibt es bewusst nicht.
-- Rechteprüfung (Prototyp für Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung`
-  filtert damit aus dem Index, im Zweifel immer Nein. Rechte und Konten schreibt ein Abgleich in den
-  Index (`speicher.setze_pfadrechte`, `setze_freigaberechte`, `setze_verzeichniskonto`). Code, der dafür
-  mit Dateiserver oder Verzeichnis spricht, liegt bisher nur unter `werkzeuge/rechtetest/`. In docnode
-  selbst gehört er in einen eigenen Hilfsprozess (Regel 2). Die strenge Prüfung (auch die Ordner über
-  der Datei müssen lesbar sein) ist der Standard und bleibt es. Nach Änderungen an `acl.py` oder `rechte.py`
-  den Gesamttest gegen Samba laufen lassen (`docs/rechtepruefung.md`, Abschnitt Testumgebung).
-  Zahlen daraus immer als „gegen Samba“ kennzeichnen, nicht als Windows.
+- Rechteprüfung (Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung` filtert
+  damit aus dem Index, im Zweifel immer Nein. Die strenge Prüfung (auch die Ordner über der Datei
+  müssen lesbar sein) ist der Standard und bleibt es. Rechte und Konten schreibt `rechteabgleich.py`
+  in den Index. Mit dem Netz spricht nur der Hilfsprozess `rechte_leser.py` (mit `smb_rechte.py` und
+  `verzeichnis_ldap.py`). Diese drei Module nie aus dem Hauptprozess heraus Verbindungen aufbauen lassen.
+  Eine Freigabe wird nur vollständig übernommen, sonst bleibt der alte Stand.
+  Nach Änderungen an `acl.py`, `rechte.py` oder am Abgleich den Gesamttest gegen Samba laufen lassen
+  (`docs/rechtepruefung.md`, Abschnitt Testumgebung). Zahlen daraus immer als „gegen Samba“
+  kennzeichnen, nicht als Windows. Gegen echtes Windows ist nichts davon getestet.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

@@ -26,6 +26,8 @@ _original_connect_ex = None
 # nach außen tragen. Deshalb vergisst der Prozess während der Sperre alle Proxy-Angaben.
 _PROXY_VARIABLEN = ("http_proxy", "https_proxy", "all_proxy", "ftp_proxy")
 _gemerkte_proxys: dict[str, str] = {}
+# Ausnahmen für den Hilfsprozess des Rechteabgleichs: IP-Adresse -> erlaubte Ports
+_erlaubt: dict[str, set[int]] = {}
 
 
 def gemerkte_proxys() -> dict[str, str]:
@@ -54,8 +56,44 @@ def ist_lokal(familie: int, adresse) -> bool:
     return ip.is_loopback
 
 
-def sperren() -> None:
-    global _original_connect, _original_connect_ex
+def loese_auf(rechner: dict[str, set[int]]) -> dict[str, set[int]]:
+    """Namen von Servern in Adressen übersetzen: {Rechner: Ports} -> {IP-Adresse: Ports}.
+    Muss vor `sperren` laufen. Unbekannte Namen fehlen im Ergebnis."""
+    adressen: dict[str, set[int]] = {}
+    for name, ports in rechner.items():
+        try:
+            gefunden = {eintrag[4][0] for eintrag in socket.getaddrinfo(name, None)}
+        except OSError:
+            continue
+        for ip in gefunden:
+            adressen.setdefault(str(ipaddress.ip_address(ip.split("%", 1)[0])), set()).update(ports)
+    return adressen
+
+
+def _ist_erlaubt(familie: int, adresse) -> bool:
+    if ist_lokal(familie, adresse):
+        return True
+    if not _erlaubt or familie not in (socket.AF_INET, socket.AF_INET6):
+        return False
+    if not isinstance(adresse, tuple) or len(adresse) < 2 or not isinstance(adresse[0], str):
+        return False
+    try:
+        ip = ipaddress.ip_address(adresse[0].split("%", 1)[0])
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None) is not None:
+        ip = ip.ipv4_mapped
+    return adresse[1] in _erlaubt.get(str(ip), ())
+
+
+def sperren(erlaubt: dict[str, set[int]] | None = None) -> None:
+    """Sperrt den Verbindungsaufbau nach außen.
+
+    `erlaubt` ist nur für den Hilfsprozess des Rechteabgleichs gedacht: IP-Adressen mit
+    den Ports, die trotz Sperre erreichbar bleiben (Dateiserver und Verzeichnis im
+    Firmennetz, aus `loese_auf`). Alle anderen Befehle rufen `sperren()` ohne Angabe."""
+    global _original_connect, _original_connect_ex, _erlaubt
+    _erlaubt = {ip: set(ports) for ip, ports in (erlaubt or {}).items()}
     # Auch die Modellbibliotheken sollen gar nicht erst versuchen, etwas zu laden.
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
@@ -69,12 +107,12 @@ def sperren() -> None:
     _original_connect_ex = socket.socket.connect_ex
 
     def connect(self, adresse):
-        if ist_lokal(self.family, adresse):
+        if _ist_erlaubt(self.family, adresse):
             return _original_connect(self, adresse)
         raise NetzwerkGesperrt(f"Netzwerkzugriff zur Laufzeit ist gesperrt: {adresse!r}")
 
     def connect_ex(self, adresse):
-        if ist_lokal(self.family, adresse):
+        if _ist_erlaubt(self.family, adresse):
             return _original_connect_ex(self, adresse)
         raise NetzwerkGesperrt(f"Netzwerkzugriff zur Laufzeit ist gesperrt: {adresse!r}")
 
@@ -91,6 +129,7 @@ def freigeben() -> None:
     socket.socket.connect_ex = _original_connect_ex
     _original_connect = None
     _original_connect_ex = None
+    _erlaubt.clear()
     for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
         os.environ.pop(name, None)
     os.environ.update(_gemerkte_proxys)

@@ -1,6 +1,6 @@
 # Messung Rechtetest (Samba-Testumgebung)
 
-Erzeugt von `werkzeuge/rechtetest/rechtetest.py` gegen die Umgebung aus `werkzeuge/rechtetest/umgebung_aufbauen.sh`: Samba 4.19.5-Ubuntu als Domänencontroller FIRMA.TEST, alles auf 127.0.0.1 in einem Container. **Kein Windows-Server und kein echtes Active Directory.** Samba baut die Windows-Regeln nach.
+Erzeugt von `werkzeuge/rechtetest/rechtetest.py` (Abgleich über `docnode.rechteabgleich`) gegen die Umgebung aus `werkzeuge/rechtetest/umgebung_aufbauen.sh`: Samba 4.19.5-Ubuntu als Domänencontroller FIRMA.TEST, alles auf 127.0.0.1 in einem Container. **Kein Windows-Server und kein echtes Active Directory.** Samba baut die Windows-Regeln nach.
 
 ## Konten
 
@@ -65,23 +65,23 @@ Treffer, die der Server dem Konto nicht geöffnet hätte: **0**.
 
 - Server bei neuer Anmeldung: –
 - Index vor dem Abgleich der Konten: ja (veraltet)
-- Index nach dem Abgleich der Konten (103 ms für 5 Konten): –
+- Index nach dem Abgleich der Konten (207 ms für 5 Konten): –
 
 **ACL geändert:** clara das Leserecht an `daten/Einzelfaelle/nur_clara.txt` entzogen.
 
 - Server: –
 - Index vor dem Abgleich der Rechte: ja (veraltet)
-- Nachprüfung dieses einen Treffers direkt am Server (1.4 ms): –
+- Nachprüfung dieses einen Treffers direkt am Server (2.2 ms): –
 - Index nach dem Abgleich der Rechte (0.04 s für 23 Pfade, 1 geändert): –
-- Rechte von 8 Treffern am Server nachlesen: 7.0 ms im Mittel
+- Rechte von 8 Treffern am Server nachlesen: 7.1 ms im Mittel
 
 ## Wie schnell sich Rechte lesen lassen
 
-Freigabe `masse`: 5051 Pfade (Dateien und Ordner) in 4.9 s, das sind **1022 Pfade je Sekunde** über eine Verbindung (Loopback, ohne Netzlaufzeit). Verschiedene Sicherheitsbeschreibungen darunter: 3. Fehler: 0.
+Freigabe `masse`: 5051 Pfade (Dateien und Ordner) in 4.9 s gelesen, das sind **1026 Pfade je Sekunde** über eine Verbindung (Loopback, ohne Netzlaufzeit). Der ganze Abgleich mit Start des Hilfsprozesses und Schreiben in den Index: 5.3 s. Verschiedene Sicherheitsbeschreibungen darunter: 3. Nicht lesbar: 0.
 
 | Freigabe | Pfade | verschiedene Beschreibungen | Sekunden | Freigaberechte gelesen über |
 | --- | --- | --- | --- | --- |
-| daten | 23 | 20 | 0.04 | sharesec auf dem Server |
+| daten | 23 | 20 | 0.03 | sharesec auf dem Server |
 | leitung | 2 | 2 | 0.00 | sharesec auf dem Server |
 
-Konten mit Gruppen aus LDAP lesen: 101 ms für 5 Konten (mit Verbindungsaufbau).
+Konten mit Gruppen aus LDAP lesen: 199 ms für 5 Konten (mit Start des Hilfsprozesses und Verbindungsaufbau).

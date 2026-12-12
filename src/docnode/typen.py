@@ -162,6 +162,69 @@ class Verzeichniskonto:
     gelesen: float
 
 
+@dataclass
+class Rechtebaum:
+    """Rechte aller Ordner und Dateien einer Freigabe: Pfade relativ zur Freigabe mit '/'
+    als Trenner, Ordner mit '/' am Ende, die Wurzel als leerer Text."""
+
+    rechte: dict[str, bytes] = field(default_factory=dict)
+    fehler: dict[str, str] = field(default_factory=dict)
+    sekunden: float = 0.0
+
+
+@dataclass(frozen=True)
+class Freigabequelle:
+    """Woher die Rechte eines Quellordners kommen: Freigabe auf einem Dateiserver.
+
+    `freigaberechte`: "lesen" liest die Rechte der Freigabe vom Server (braucht dort
+    Verwaltungsrechte). "jeder" trägt von Hand ein, dass die Freigabe allen offensteht
+    und nur die Dateirechte zählen."""
+
+    kennung: str  # Kennung des Quellordners im Index
+    server: str
+    freigabe: str
+    freigaberechte: str = "lesen"
+    port: int = 445
+
+
+@dataclass(frozen=True)
+class Verzeichnisquelle:
+    """Der Verzeichnisdienst (Active Directory über LDAPS)."""
+
+    server: str
+    basis: str  # z. B. "DC=firma,DC=local"
+    zertifikat_pruefen: bool = True
+    ca_datei: str | None = None
+    konten: tuple[str, ...] = ()  # leer heißt: alle Benutzerkonten
+    zusatz_sids: tuple[str, ...] = ()  # SIDs, die jedes Konto zusätzlich trägt
+    port: int = 636
+
+
+@dataclass(frozen=True)
+class Abgleichsauftrag:
+    """Was der Rechteabgleich lesen soll. Das Kennwort steht nie hier und nie im Index."""
+
+    konto: str  # Dienstkonto ohne Domäne
+    domaene: str  # z. B. "firma.local"
+    freigaben: tuple[Freigabequelle, ...] = ()
+    verzeichnis: Verzeichnisquelle | None = None
+
+
+@dataclass
+class Abgleichsergebnis:
+    """Was ein Rechteabgleich in den Index geschrieben hat."""
+
+    freigaben: dict[str, dict] = field(default_factory=dict)  # Kennung -> Zahlen
+    konten: int = 0
+    konten_gesperrt: int = 0
+    konten_entfernt: int = 0
+    fehler: list[str] = field(default_factory=list)
+
+    @property
+    def in_ordnung(self) -> bool:
+        return not self.fehler
+
+
 # --- Phase 2: Klassifizierung, personenbezogene Daten, Duplikate, Bericht ----------
 
 

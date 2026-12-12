@@ -251,12 +251,62 @@ In allen drei Fällen gehen die Treffertexte an Anthropic, wie heute bei der lok
 
 Von Dominik am 12.12.2026 entschieden:
 
-1. **Der Rechteabgleich darf in Phase 3 mit Dateiserver und Verzeichnis im Firmennetz sprechen**, als
-   getrennter Hilfsprozess wie bei der Cloud-OCR. Der Hauptprozess bleibt gesperrt. Gebaut ist der
-   Hilfsprozess noch nicht: Bis dahin liegt der Code mit Netzwerk unter `werkzeuge/rechtetest/`.
-   Die Prüfung selbst (`acl.py`, `rechte.py`, `speicher.py`) kommt ohne Netz aus.
+1. **Der Rechteabgleich darf mit Dateiserver und Verzeichnis im Firmennetz sprechen**, als
+   getrennter Hilfsprozess wie bei der Cloud-OCR. Der Hauptprozess bleibt gesperrt. Gebaut als
+   `docnode rechte-abgleich` (Abschnitt „Rechteabgleich einrichten“).
 2. **Die strenge Prüfung bleibt Standard.** Verschobene Dateien in verschlossenen Ordnern erscheinen
    nicht in der Suche, auch wenn Windows den Zugriff über den vollen Pfad erlauben würde.
+
+## Rechteabgleich einrichten
+
+`docnode rechte-abgleich` liest die Rechte der eingetragenen Freigaben und die Konten der Domäne und
+schreibt sie in den Index. Der Befehl selbst bleibt hinter der Netzsperre. Er startet den Hilfsprozess
+`rechte_leser.py`, der als einziger Verbindungen aufbaut und sich vorher selbst sperrt: Erreichbar
+bleiben nur die eingetragenen Server auf ihren Ports (SMB 445, LDAPS 636). Der Hilfsprozess liest nur.
+
+```bash
+uv pip install -e ".[dienst,domaene]"
+export DOCNODE_DIENSTKONTO_KENNWORT=...        # oder kennwort_datei in den Einstellungen
+docnode rechte-abgleich --db index/dienst.db --einstellungen rechte.toml
+docnode rechte-abgleich --db index/dienst.db --einstellungen rechte.toml --alle-minuten 15
+```
+
+Einstellungen (`rechte.toml`, gehört nicht ins Repository):
+
+```toml
+konto = "docnode-leser"          # Dienstkonto mit Leserecht auf Freigaben und Verzeichnis
+domaene = "firma.local"
+# kennwort_datei = "kennwort.txt"  # statt der Umgebungsvariable, Pfad relativ zu dieser Datei
+
+[verzeichnis]
+server = "dc1.firma.local"       # LDAPS, Port 636
+basis = "DC=firma,DC=local"
+# ca_datei = "firmen-ca.pem"     # falls der Server ein Zertifikat der Firmen-CA hat
+# konten = ["anna", "bernd"]     # leer oder weggelassen: alle Benutzerkonten
+# zusatz_sids = ["S-1-5-32-545"] # SIDs, die jedes Konto zusätzlich trägt (lokale Gruppen des Dateiservers)
+
+[[freigabe]]
+kennung = "Daten"                # Kennung des Quellordners im Index
+server = "fs1.firma.local"
+freigabe = "Daten"
+freigaberechte = "lesen"         # vom Server lesen (braucht dort Verwaltungsrechte) oder "jeder"
+```
+
+Regeln des Abgleichs:
+
+- Das Kennwort steht nie in den Einstellungen und nie im Index. Es geht nur über die Umgebung an den Hilfsprozess.
+- Eine Freigabe wird nur übernommen, wenn sie vollständig gelesen wurde, und dann in einem Zug.
+  Bricht der Lauf ab, bleibt der alte Stand mit altem Zeitstempel. Der Befehl endet dann mit 1.
+- Pfade, die es nicht mehr gibt, verlieren ihre Rechte. Konten, die das Verzeichnis nicht mehr
+  kennt, gelten als gesperrt (nur wenn alle Konten gelesen wurden).
+- Ohne Freigaberechte gibt es für die Freigabe keine Treffer. `freigaberechte = "jeder"` trägt von
+  Hand ein, dass die Freigabe allen offensteht und nur die Dateirechte zählen.
+- Die Kennung muss zum Quellordner im Index passen (`korpus/...` im Index heißt Kennung `korpus`).
+  Der Inhalt kommt weiter aus dem Ordner, den der Dienst einliest (die eingehängte Freigabe).
+
+Noch nicht gebaut: der Abgleich als Teil von `docnode dienst`, die Anmeldung der Benutzer am Dienst
+und die Nachprüfung der Treffer am Server. Die Anmeldung am Dateiserver läuft über NTLM oder
+Kerberos, je nachdem, was die Umgebung hergibt. Gegen Samba ist NTLM getestet.
 
 ## Tests bei dir
 
@@ -264,7 +314,7 @@ Diese Punkte lassen sich nur an einem echten Windows-Dateiserver in einer Domän
 `werkzeuge/rechtetest/zeige_rechte.py`. Es liest nur und legt nichts an.
 
 ```bash
-uv pip install -e ".[dev,rechtetest]"
+uv pip install -e ".[dev,domaene]"
 python werkzeuge/rechtetest/zeige_rechte.py --server DATEISERVER --freigabe FREIGABE \
     --dienstkonto KONTO --ldap DOMÄNENCONTROLLER --basis "DC=firma,DC=local" \
     --upn-endung firma.local --konto BENUTZER1 --konto BENUTZER2
@@ -287,12 +337,12 @@ python werkzeuge/rechtetest/zeige_rechte.py --server DATEISERVER --freigabe FREI
 # In einem Wegwerf-Container als root (überschreibt die Samba-Einrichtung des Rechners):
 apt-get install -y samba samba-ad-dc winbind smbclient ldap-utils attr
 werkzeuge/rechtetest/umgebung_aufbauen.sh
-uv pip install -e ".[dev,rechtetest]"
+uv pip install -e ".[dev,domaene]"
 python werkzeuge/rechtetest/rechtetest.py --bericht docs/messung_rechtetest.md
 pytest -q tests/test_rechtetest_samba.py     # derselbe Lauf als Test, überspringt sich ohne Umgebung
 ```
 
-Den Prototyp mit Claude ausprobieren (Index mit gespeicherten Rechten vorausgesetzt):
+Mit Claude ausprobieren (nach einem Rechteabgleich):
 
 ```bash
 docnode mcp --db INDEX --an-claude-freigeben --windows-rechte --als-benutzer anna
@@ -305,8 +355,10 @@ docnode mcp --db INDEX --an-claude-freigeben --windows-rechte --als-benutzer ann
 | `src/docnode/acl.py` | Sicherheitsbeschreibung zerlegen, Zugriffsprüfung |
 | `src/docnode/rechte.py` | `AclPruefung`, `AlleRegeln`, `verzeichnis_benutzer` |
 | `src/docnode/speicher.py` | Tabellen für Rechte, Freigaberechte und Konten |
+| `src/docnode/rechteabgleich.py` | Abgleich im Hauptprozess: Einstellungen, Start des Hilfsprozesses, Übernahme in den Index |
+| `src/docnode/rechte_leser.py` | Hilfsprozess, der einzige Teil mit Verbindung ins Firmennetz |
+| `src/docnode/smb_rechte.py` | Rechte über SMB lesen (nur im Hilfsprozess) |
+| `src/docnode/verzeichnis_ldap.py` | Konten und Gruppen über LDAPS lesen (nur im Hilfsprozess) |
 | `werkzeuge/rechtetest/umgebung_aufbauen.sh` | Samba-Domäne mit Konten, Gruppen, Freigaben und Zugriffslisten |
-| `werkzeuge/rechtetest/smb_rechte.py` | Rechte über SMB lesen |
-| `werkzeuge/rechtetest/verzeichnis_ldap.py` | Konten und Gruppen über LDAP lesen |
-| `werkzeuge/rechtetest/rechtetest.py` | Gesamttest, schreibt `docs/messung_rechtetest.md` |
+| `werkzeuge/rechtetest/rechtetest.py` | Gesamttest über den Abgleich von docnode, schreibt `docs/messung_rechtetest.md` |
 | `werkzeuge/rechtetest/zeige_rechte.py` | Gegentest an einem echten Server |
