@@ -1,9 +1,14 @@
 """HTTP-Schnittstelle des Dienstes und Auslieferung der Oberfläche.
 
-Die Routen stehen in docs/schnittstelle.md. Der Dienst lauscht nur auf dem
-eigenen Rechner. Trotzdem kann jede Webseite im Browser versuchen, ihn
+Die Routen stehen in docs/schnittstelle.md. Am Einzelplatz lauscht der Dienst nur
+auf dem eigenen Rechner. Trotzdem kann jede Webseite im Browser versuchen, ihn
 anzusprechen. Der Schutz hier prüft deshalb bei jeder Anfrage den Host-Kopf und
 bei schreibenden Anfragen Inhaltstyp und Ursprung.
+
+Im Firmenbetrieb (`zugang` gesetzt) lauscht der Dienst im Firmennetz. Dann braucht
+jede Anfrage an die Schnittstelle eine Sitzung, Suche und Vorschau zeigen nur, was der
+Benutzer nach den Windows-Rechten lesen darf, und alles Verwaltende ist Verwaltern
+vorbehalten.
 """
 
 from __future__ import annotations
@@ -19,8 +24,15 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import oeffnen, verzeichnisse
+from .anmeldung import (
+    AnmeldungAbgelehnt,
+    AnmeldungNichtMoeglich,
+    Zugang,
+    ZuVieleVersuche,
+)
 from .einstufung import EinstufungsFehler
 from .klassifizierung import SchemaFehler
+from .lenkung import LenkungsFehler
 from .dienst import Dienst, OrdnerInArbeit
 from .quellen import QuellenFehler
 
@@ -38,6 +50,18 @@ _HINWEISSEITE = """<!doctype html>
 <p>Die Oberfläche ist noch nicht gebaut. Bitte einmal ausführen:</p>
 <pre>cd oberflaeche &amp;&amp; npm ci &amp;&amp; npm run build</pre>
 <p>Die Schnittstelle ist unter <code>/api/stand</code> erreichbar.</p></body></html>"""
+
+
+SITZUNGS_COOKIE = "docnode_sitzung"
+# Was im Firmenbetrieb jeder angemeldete Benutzer darf. Alles andere nur Verwalter.
+_FUER_BENUTZER = {("GET", "/api/suche"), ("GET", "/api/vorschau"), ("GET", "/api/datei"),
+                  ("GET", "/api/stand"), ("POST", "/api/abmeldung")}
+_OHNE_SITZUNG = {("POST", "/api/anmeldung"), ("GET", "/api/ich")}
+
+
+class AnmeldungNeu(BaseModel):
+    name: str
+    kennwort: str
 
 
 class Fehler(Exception):
@@ -81,6 +105,14 @@ class EinstufungNeu(BaseModel):
     anmerkung: str = ""
 
 
+class LenkungNeu(BaseModel):
+    ziel: Literal["datei", "ordner"]
+    pfade: list[str]
+    freigabe: Literal["erteilen", "zuruecknehmen"] | None = None
+    pruefdatum: str | None = None
+    anmerkung: str = ""
+
+
 def _antwort(status: int, meldung: str) -> JSONResponse:
     return JSONResponse({"fehler": meldung}, status_code=status)
 
@@ -88,9 +120,12 @@ def _antwort(status: int, meldung: str) -> JSONResponse:
 class Schutz:
     """ASGI-Schicht: Host-Prüfung, Prüfung schreibender Anfragen, Sicherheitsköpfe."""
 
-    def __init__(self, app, port: int | None = None):
+    def __init__(self, app, port: int | None = None, rechner: tuple[str, ...] = ERLAUBTE_RECHNER,
+                 schema: str = "http"):
         self.app = app
         self.port = port
+        self.rechner = tuple(r.lower() for r in rechner)
+        self.schema = schema
 
     def _host_erlaubt(self, host: str) -> bool:
         host = host.strip().lower()
@@ -101,11 +136,11 @@ class Schutz:
             port = rest[1:] if rest.startswith(":") else None
         elif ":" in host:
             rechner, port = host.rsplit(":", 1)
-        if rechner not in ERLAUBTE_RECHNER:
+        if rechner not in self.rechner:
             return False
         if self.port is None:
             return True
-        return (port or "80") == str(self.port)
+        return (port or ("443" if self.schema == "https" else "80")) == str(self.port)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -114,13 +149,14 @@ class Schutz:
         host = koepfe.get("host", "")
         ablehnung = None
         if not self._host_erlaubt(host):
-            ablehnung = "Dieser Dienst antwortet nur auf dem eigenen Rechner."
+            ablehnung = ("Dieser Dienst antwortet nur auf dem eigenen Rechner." if self.rechner == ERLAUBTE_RECHNER
+                         else "Dieser Dienst antwortet nur unter seinen eingetragenen Namen.")
         elif scope["path"].startswith("/api/") and koepfe.get("sec-fetch-site") == "cross-site":
             ablehnung = "Anfragen von fremden Seiten sind nicht erlaubt."
         elif scope["method"] not in ("GET", "HEAD", "OPTIONS"):
             ursprung = koepfe.get("origin")
             inhaltstyp = koepfe.get("content-type", "").split(";")[0].strip().lower()
-            if ursprung is not None and ursprung.lower() != f"http://{host.lower()}":
+            if ursprung is not None and ursprung.lower() != f"{self.schema}://{host.lower()}":
                 ablehnung = "Anfragen von fremden Seiten sind nicht erlaubt."
             elif inhaltstyp != "application/json":
                 ablehnung = "Schreibende Anfragen brauchen den Inhaltstyp application/json."
@@ -165,10 +201,85 @@ def erzeuge_app(
     port: int | None = None,
     oeffner: Callable[[Path, str], None] = oeffnen.oeffne,
     statisch: Path = STATISCH,
+    zugang: Zugang | None = None,
+    rechtetakt=None,
 ) -> FastAPI:
+    """`zugang` schaltet den Firmenbetrieb ein (Anmeldung, Rechte, Rollen). `rechtetakt`
+    ist der laufende Rechteabgleich, dessen Stand Verwalter sehen."""
     # Die eingebaute Dokumentationsseite lädt Skripte von einem CDN, deshalb ist sie aus.
     app = FastAPI(title="docnode", docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(Schutz, port=port)
+    if zugang is None:
+        app.add_middleware(Schutz, port=port)
+        sicher = False
+    else:
+        angaben = zugang.angaben
+        sicher = bool(angaben.tls_zertifikat) or angaben.ohne_tls
+        app.add_middleware(
+            Schutz, port=None if angaben.ohne_tls else port,
+            rechner=ERLAUBTE_RECHNER + tuple(angaben.rechner_namen),
+            schema="https" if sicher else "http")
+
+        @app.middleware("http")
+        async def _sitzung_pruefen(request: Request, call_next):
+            ziel = (request.method, request.url.path)
+            if request.url.path.startswith("/api/") and ziel not in _OHNE_SITZUNG:
+                sitzung = zugang.sitzung(request.cookies.get(SITZUNGS_COOKIE))
+                if sitzung is None:
+                    return _antwort(401, "Bitte anmelden.")
+                if not sitzung.verwalter and ziel not in _FUER_BENUTZER:
+                    return _antwort(403, "Dafür braucht es Verwaltungsrechte in docnode.")
+                request.state.sitzung = sitzung
+            return await call_next(request)
+
+    def _sitzung(request: Request):
+        return getattr(request.state, "sitzung", None)
+
+    def _pruefe_leserecht(request: Request, pfad: str, werkzeug: str) -> None:
+        """Im Firmenbetrieb: 404 wie bei einer unbekannten Datei, wenn der Benutzer sie
+        nicht lesen darf. Der Zugriff steht im Protokoll."""
+        sitzung = _sitzung(request)
+        if sitzung is None:
+            return
+        if not zugang.darf_lesen(sitzung.benutzer, pfad):
+            zugang.protokoll.schreibe(sitzung.benutzer, werkzeug, dateien=[pfad],
+                                      abgelehnt="nicht im Index oder nicht freigegeben")
+            raise Fehler(404, "Diese Datei steht nicht im Index.")
+
+    @app.get("/api/ich")
+    def ich(request: Request):
+        if zugang is None:
+            return {"firmenbetrieb": False, "angemeldet": True, "name": None, "verwalter": True}
+        sitzung = zugang.sitzung(request.cookies.get(SITZUNGS_COOKIE))
+        if sitzung is None:
+            return {"firmenbetrieb": True, "angemeldet": False, "name": None, "verwalter": False}
+        return {"firmenbetrieb": True, "angemeldet": True, "name": sitzung.benutzer.name,
+                "verwalter": sitzung.verwalter}
+
+    @app.post("/api/anmeldung")
+    def anmeldung(koerper: AnmeldungNeu):
+        if zugang is None:
+            raise Fehler(404, "Nicht gefunden.")
+        try:
+            schluessel, sitzung = zugang.anmelden(koerper.name, koerper.kennwort)
+        except AnmeldungAbgelehnt as fehler:
+            raise Fehler(401, "Name oder Kennwort stimmen nicht.") from fehler
+        except ZuVieleVersuche as fehler:
+            raise Fehler(429, "Zu viele Fehlversuche. Bitte in ein paar Minuten erneut versuchen.") from fehler
+        except AnmeldungNichtMoeglich as fehler:
+            raise Fehler(503, "Die Anmeldung ist gerade nicht möglich (Verzeichnis nicht erreichbar).") from fehler
+        antwort = JSONResponse({"name": sitzung.benutzer.name, "verwalter": sitzung.verwalter})
+        antwort.set_cookie(SITZUNGS_COOKIE, schluessel, httponly=True, samesite="strict", secure=sicher,
+                           max_age=int(zugang.angaben.sitzung_stunden * 3600), path="/")
+        return antwort
+
+    @app.post("/api/abmeldung", status_code=204)
+    def abmeldung(request: Request):
+        if zugang is None:
+            raise Fehler(404, "Nicht gefunden.")
+        zugang.abmelden(request.cookies.get(SITZUNGS_COOKIE) or "")
+        antwort = Response(status_code=204)
+        antwort.delete_cookie(SITZUNGS_COOKIE, path="/")
+        return antwort
 
     @app.exception_handler(Fehler)
     def _fehler(_: Request, fehler: Fehler):
@@ -191,8 +302,48 @@ def erzeuge_app(
         return ziel
 
     @app.get("/api/stand")
-    def stand():
-        return dienst.stand()
+    def stand(request: Request):
+        alles = dienst.stand()
+        sitzung = _sitzung(request)
+        if sitzung is None:
+            return alles
+        if not sitzung.verwalter:  # Benutzer erfahren nichts über Ordner und Pfade des Servers
+            return {"version": alles["version"], "einbetter": alles["einbetter"], "modell": alles["modell"],
+                    "ocr_verfuegbar": False, "ordner": [],
+                    "index": {"dateien": 0, "seiten": 0, "abschnitte": 0, "fehler": 0},
+                    "arbeit": {"zustand": "ruht", "ordner": None, "datei": None, "erledigt": 0,
+                               "gesamt": 0, "meldung": None}}
+        alles["rechte"] = {**dienst.rechteuebersicht(),
+                           "abgleich": rechtetakt.stand() if rechtetakt is not None else None}
+        return alles
+
+    # --- Verwaltung im Firmenbetrieb (nur Verwalter, das prüft die Sitzungsschicht) ---
+
+    def _nur_firmenbetrieb() -> None:
+        if zugang is None:
+            raise Fehler(404, "Das gibt es nur im Firmenbetrieb.")
+
+    @app.get("/api/verwaltung/rechte")
+    def verwaltung_rechte():
+        _nur_firmenbetrieb()
+        return {**dienst.rechtestand_je_ordner(),
+                "abgleich": rechtetakt.stand() if rechtetakt is not None else None,
+                "abgleich_minuten": zugang.angaben.abgleich_minuten,
+                "hoechstalter_stunden": zugang.angaben.hoechstalter_stunden}
+
+    @app.post("/api/verwaltung/rechteabgleich", status_code=202)
+    def verwaltung_rechteabgleich():
+        _nur_firmenbetrieb()
+        if rechtetakt is None or not rechtetakt.jetzt():
+            raise Fehler(409, "Der Rechteabgleich läuft gerade oder ist abgeschaltet.")
+        return {"gestartet": True}
+
+    @app.get("/api/verwaltung/protokoll")
+    def verwaltung_protokoll(anzahl: int = 200, benutzer: str | None = None):
+        _nur_firmenbetrieb()
+        if not 1 <= anzahl <= 2000:
+            raise Fehler(400, "anzahl muss zwischen 1 und 2000 liegen.")
+        return {"eintraege": zugang.protokoll.lies_letzte(anzahl, benutzer=benutzer)}
 
     @app.get("/api/ordner")
     def ordner_liste():
@@ -231,24 +382,37 @@ def erzeuge_app(
             raise Fehler(400, str(fehler)) from fehler
 
     @app.get("/api/suche")
-    def suche(q: str = "", modus: Literal["hybrid", "volltext", "vektor"] = "hybrid",
+    def suche(request: Request, q: str = "", modus: Literal["hybrid", "volltext", "vektor"] = "hybrid",
               k: int = Query(20, ge=1, le=50)):
+        sitzung = _sitzung(request)
         try:
-            return dienst.suche(q, modus=modus, k=k)
+            ergebnis = dienst.suche(q, modus=modus, k=k,
+                                    erlaubt=zugang.filter(sitzung.benutzer) if sitzung else None)
         except ValueError as fehler:
             raise Fehler(400, str(fehler)) from fehler
+        if sitzung:
+            zugang.protokoll.schreibe(sitzung.benutzer, "suche", frage=ergebnis["frage"],
+                                      dateien=[t["pfad"] for t in ergebnis["treffer"]],
+                                      zeichen=sum(len(t["ausschnitt"]) for t in ergebnis["treffer"]))
+        return ergebnis
 
     @app.get("/api/vorschau")
-    def vorschau(pfad: str, seite: int | None = Query(None, ge=1), abschnitt: int | None = None,
-                 q: str | None = None):
+    def vorschau(request: Request, pfad: str, seite: int | None = Query(None, ge=1),
+                 abschnitt: int | None = None, q: str | None = None):
+        _pruefe_leserecht(request, pfad, "vorschau")
         ergebnis = dienst.vorschau(pfad, seite, abschnitt, q)
         if ergebnis is None:
             raise Fehler(404, "Diese Datei steht nicht im Index.")
+        if _sitzung(request):
+            zugang.protokoll.schreibe(_sitzung(request).benutzer, "vorschau", dateien=[pfad])
         return ergebnis
 
     @app.get("/api/datei")
-    def datei(pfad: str):
+    def datei(request: Request, pfad: str):
+        _pruefe_leserecht(request, pfad, "datei")
         ziel = _datei_oder_404(pfad)
+        if _sitzung(request):
+            zugang.protokoll.schreibe(_sitzung(request).benutzer, "datei", dateien=[pfad])
         typ = _ANZEIGBAR.get(ziel.suffix.lower())
         return FileResponse(
             ziel,
@@ -259,6 +423,8 @@ def erzeuge_app(
 
     @app.post("/api/oeffnen", status_code=204)
     def oeffne(koerper: Oeffnen):
+        if zugang is not None:  # würde die Datei auf dem Server öffnen, nicht beim Benutzer
+            raise Fehler(404, "Im Firmenbetrieb gibt es das Öffnen auf dem Server nicht.")
         ziel = _datei_oder_404(koerper.pfad)
         try:
             oeffner(ziel, koerper.ziel)
@@ -298,7 +464,8 @@ def erzeuge_app(
         stufe: str | None = None,
         status: Literal["bestaetigt", "geerbt", "offen"] | None = None,
         art: str | None = None,
-        nur: Literal["abweichungen", "personendaten", "duplikate", "fehler"] | None = None,
+        nur: Literal["abweichungen", "personendaten", "duplikate", "fehler", "ohne_freigabe",
+                     "pruefung_faellig"] | None = None,
         versatz: int = Query(0, ge=0), anzahl: int = Query(100, ge=1, le=500),
     ):
         return _mit_ordner(dienst.bericht_dokumente, ordner, pfad=pfad, vorschlag=vorschlag,
@@ -325,6 +492,18 @@ def erzeuge_app(
                                     anmerkung=koerper.anmerkung)
         except EinstufungsFehler as fehler:
             raise Fehler(400, str(fehler)) from fehler
+
+    @app.post("/api/lenkung")
+    def lenkung_neu(koerper: LenkungNeu):
+        try:
+            return dienst.lenken(koerper.ziel, koerper.pfade, freigabe=koerper.freigabe,
+                                 pruefdatum=koerper.pruefdatum, anmerkung=koerper.anmerkung)
+        except LenkungsFehler as fehler:
+            raise Fehler(400, str(fehler)) from fehler
+
+    @app.get("/api/lenkung/verlauf")
+    def lenkung_verlauf(pfad: str | None = None):
+        return dienst.lenkungsverlauf(pfad or None)
 
     @app.get("/api/einstufung/verlauf")
     def einstufung_verlauf(pfad: str | None = None):

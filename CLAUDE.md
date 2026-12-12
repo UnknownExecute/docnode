@@ -20,12 +20,18 @@ Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
    Verbindungen auf dem eigenen Rechner (Loopback) sind kein Netzwerkzugriff in diesem Sinn:
    Der Dienst lauscht nur auf 127.0.0.1, und die Oberfläche lädt nichts von außen
    (keine CDN-Skripte, keine fremden Schriften).
+   Nur im Firmenbetrieb (`docnode dienst --firmenbetrieb`, Phase 3) lauscht der Dienst auf der in
+   den Einstellungen eingetragenen Adresse im Firmennetz, mit Anmeldung und TLS. Er nimmt dort
+   Anfragen an, baut selbst aber weiter keine Verbindungen auf: Kennwörter prüft nur der
+   Hilfsprozess `rechte_leser.py` am Verzeichnis.
    Die Claude-Anbindung (`docnode mcp`) ist kein Netzwerkzugriff von docnode, der Prozess bleibt
    gesperrt. Aber ihre Antworten gehen über Claude an Anthropic. Sie startet deshalb nur mit
    `--an-claude-freigeben`, ist kein Teil des Dienstes und öffnet den Index nur lesend.
-   Für Phase 3 entschieden (12.12.2026): Der Rechteabgleich darf als eigener Hilfsprozess mit
-   Dateiserver (SMB) und Verzeichnis (LDAP) im Firmennetz sprechen, nur mit den eingetragenen
-   Servern. Der Hauptprozess bleibt gesperrt. Gebaut ist dieser Hilfsprozess noch nicht.
+   Dritte Ausnahme (entschieden 12.12.2026): `docnode rechte-abgleich` liest Windows-Rechte vom
+   Dateiserver (SMB) und Konten aus dem Verzeichnis (LDAPS). Auch hier bleibt der Hauptprozess
+   gesperrt. Nur der Hilfsprozess `rechte_leser.py` baut Verbindungen auf, und er sperrt sich selbst
+   auf die in den Einstellungen eingetragenen Server und Ports. Das Kennwort des Dienstkontos
+   steht nie in den Einstellungen, im Repository oder im Index.
 3. **Python, jede Stufe als eigenes Modul mit Tests.** Neue Funktion heißt neuer Test.
 4. **Die Module reden nur über die Typen in `src/docnode/typen.py` miteinander.**
    SQL steht ausschließlich in `speicher.py`.
@@ -54,6 +60,9 @@ docnode auswerten --fragen fragen.csv --bericht docs/messung.md
 
 # Dienst mit Web-Oberfläche (Standard: --db index/dienst.db --port 8765, nur 127.0.0.1)
 docnode dienst --ordner testdaten/korpus
+# Firmenbetrieb (Phase 3): Anmeldung, Treffer nach Windows-Rechten, Anleitung in docs/firmenbetrieb.md
+DOCNODE_DIENSTKONTO_KENNWORT=... docnode dienst --ordner /mnt/daten --firmenbetrieb docnode.toml
+cd paket && docker compose up -d       # Firmenbetrieb als Container, Anleitung in docs/docker.md
 cd oberflaeche && npm ci && npm run build   # Oberfläche neu bauen (Ausgabe: src/docnode/web_statisch/)
 cd oberflaeche && npm test                  # Tests der Oberfläche
 
@@ -64,6 +73,13 @@ docnode mcp --db index/dienst.db --an-claude-freigeben [--ordner KENNUNG]
 docnode bericht --db index/docnode.db --ausgabe bericht.html    # auch .xlsx, .csv, .md
 docnode einstufen Personal "streng vertraulich" --als-ordner    # Entscheidung eines Menschen
 docnode klassifizierung [--laden schema.json]                   # Stufen und Regeln als JSON
+docnode lenken Personal --als-ordner --freigeben --pruefdatum 31.12.2027   # Freigabe und Prüfdatum
+docnode lenkung-import liste.csv --quelle "Name der Quelle" [--nur-pruefen]  # aus anderem Programm
+
+# Rechteabgleich (Phase 3): Windows-Rechte und Konten in den Index, Anleitung in docs/rechtepruefung.md
+uv pip install -e ".[dev,domaene]"    # Bibliotheken für SMB und LDAP
+DOCNODE_DIENSTKONTO_KENNWORT=... docnode rechte-abgleich --db index/dienst.db --einstellungen rechte.toml
+docnode mcp --db index/dienst.db --an-claude-freigeben --windows-rechte   # Treffer nach diesen Rechten
 
 # Synthetischer Korpus (liegt fertig unter testdaten/)
 python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
@@ -102,14 +118,27 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   laufen lassen und mit `docs/messung_synthetisch_bericht.md` vergleichen. `testdaten/korpus`
   bleibt die Messlatte der Suche und wird dafür nicht verändert. Der Bericht trägt keine
   Klartextwerte personenbezogener Daten und landet nie im Quellordner.
-- Rechteprüfung (Prototyp für Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung`
-  filtert damit aus dem Index, im Zweifel immer Nein. Rechte und Konten schreibt ein Abgleich in den
-  Index (`speicher.setze_pfadrechte`, `setze_freigaberechte`, `setze_verzeichniskonto`). Code, der dafür
-  mit Dateiserver oder Verzeichnis spricht, liegt bisher nur unter `werkzeuge/rechtetest/`. In docnode
-  selbst gehört er in einen eigenen Hilfsprozess (Regel 2). Die strenge Prüfung (auch die Ordner über
-  der Datei müssen lesbar sein) ist der Standard und bleibt es. Nach Änderungen an `acl.py` oder `rechte.py`
-  den Gesamttest gegen Samba laufen lassen (`docs/rechtepruefung.md`, Abschnitt Testumgebung).
-  Zahlen daraus immer als „gegen Samba“ kennzeichnen, nicht als Windows.
+- Lenkung: Je Dokument Vertraulichkeit (= bestätigte Stufe), Freigabe und Prüfdatum. Freigabe und
+  Prüfdatum stehen in `lenkung` (nur anfügen, `lenkung.py`). Angaben aus einem anderen Programm
+  kommen nur über `lenkung.importiere` herein und tragen dessen Namen als `herkunft`. Eine feste
+  Anbindung an ein bestimmtes Programm gibt es bewusst nicht.
+- Rechteprüfung (Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung` filtert
+  damit aus dem Index, im Zweifel immer Nein. Die strenge Prüfung (auch die Ordner über der Datei
+  müssen lesbar sein) ist der Standard und bleibt es. Rechte und Konten schreibt `rechteabgleich.py`
+  in den Index. Mit dem Netz spricht nur der Hilfsprozess `rechte_leser.py` (mit `smb_rechte.py` und
+  `verzeichnis_ldap.py`). Diese drei Module nie aus dem Hauptprozess heraus Verbindungen aufbauen lassen.
+  Eine Freigabe wird nur vollständig übernommen, sonst bleibt der alte Stand.
+  Nach Änderungen an `acl.py`, `rechte.py` oder am Abgleich den Gesamttest gegen Samba laufen lassen
+  (`docs/rechtepruefung.md`, Abschnitt Testumgebung). Zahlen daraus immer als „gegen Samba“
+  kennzeichnen, nicht als Windows. Gegen echtes Windows ist nichts davon getestet.
+- Firmenbetrieb (Phase 3): `anmeldung.Zugang` hält Sitzungen und Rollen, `web.py` prüft sie vor jeder
+  `/api/`-Route. Neue Routen sind für Benutzer ohne Verwaltungsrechte gesperrt, bis sie in
+  `web._FUER_BENUTZER` stehen, und müssen dann nach `zugang.filter` oder `zugang.darf_lesen` gehen.
+  Kennwörter nie speichern oder protokollieren. Nach Änderungen daran `tests/test_firmenbetrieb.py`
+  und den Test gegen Samba (`tests/test_rechtetest_samba.py`) laufen lassen.
+- Docker-Paket (`paket/`): Das Abbild enthält nur `pyproject.toml` und `src/` (`.dockerignore`), nie
+  Einstellungen, Schlüssel, Modell oder Index. Der Container läuft als Nummer 10001 mit nur lesbarem
+  Dateisystem. Nach Änderungen an `paket/` das Abbild bauen und einmal starten.
 - Änderungen an der Suche an beiden Beständen messen (`testdaten/korpus` und `testdaten_hart/korpus`).
   Einstellungen, die an einem Bestand gewählt wurden, am anderen gegenprüfen und das im Bericht sagen.
   `testdaten_hart/` liegt absichtlich nicht unter `testdaten/`, weil die Messung des Berichts `testdaten/`

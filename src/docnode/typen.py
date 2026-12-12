@@ -162,6 +162,95 @@ class Verzeichniskonto:
     gelesen: float
 
 
+@dataclass
+class Rechtebaum:
+    """Rechte aller Ordner und Dateien einer Freigabe: Pfade relativ zur Freigabe mit '/'
+    als Trenner, Ordner mit '/' am Ende, die Wurzel als leerer Text."""
+
+    rechte: dict[str, bytes] = field(default_factory=dict)
+    fehler: dict[str, str] = field(default_factory=dict)
+    sekunden: float = 0.0
+
+
+@dataclass(frozen=True)
+class Freigabequelle:
+    """Woher die Rechte eines Quellordners kommen: Freigabe auf einem Dateiserver.
+
+    `freigaberechte`: "lesen" liest die Rechte der Freigabe vom Server (braucht dort
+    Verwaltungsrechte). "jeder" trägt von Hand ein, dass die Freigabe allen offensteht
+    und nur die Dateirechte zählen."""
+
+    kennung: str  # Kennung des Quellordners im Index
+    server: str
+    freigabe: str
+    freigaberechte: str = "lesen"
+    port: int = 445
+
+
+@dataclass(frozen=True)
+class Verzeichnisquelle:
+    """Der Verzeichnisdienst (Active Directory über LDAPS)."""
+
+    server: str
+    basis: str  # z. B. "DC=firma,DC=local"
+    zertifikat_pruefen: bool = True
+    ca_datei: str | None = None
+    konten: tuple[str, ...] = ()  # leer heißt: alle Benutzerkonten
+    zusatz_sids: tuple[str, ...] = ()  # SIDs, die jedes Konto zusätzlich trägt
+    port: int = 636
+
+
+@dataclass(frozen=True)
+class Abgleichsauftrag:
+    """Was der Rechteabgleich lesen soll. Das Kennwort steht nie hier und nie im Index."""
+
+    konto: str  # Dienstkonto ohne Domäne
+    domaene: str  # z. B. "firma.local"
+    freigaben: tuple[Freigabequelle, ...] = ()
+    verzeichnis: Verzeichnisquelle | None = None
+
+
+@dataclass(frozen=True)
+class Serverangaben:
+    """Einstellungen des Firmenbetriebs (`docnode dienst --firmenbetrieb`)."""
+
+    adresse: str = "127.0.0.1"  # worauf der Dienst lauscht
+    port: int = 8443
+    tls_zertifikat: str | None = None
+    tls_schluessel: str | None = None
+    ohne_tls: bool = False  # nur hinter einem Proxy, der selbst verschlüsselt
+    rechner_namen: tuple[str, ...] = ()  # Namen, unter denen die Benutzer den Dienst aufrufen
+    verwalter: tuple[str, ...] = ()  # Anmeldenamen mit Verwaltungsrechten in docnode
+    verwalter_gruppen: tuple[str, ...] = ()  # SIDs von Gruppen mit Verwaltungsrechten
+    abgleich_minuten: float = 15.0  # Abstand des Rechteabgleichs, 0 schaltet ihn aus
+    hoechstalter_stunden: float = 24.0  # ältere Rechte gelten nicht mehr
+    sitzung_stunden: float = 10.0
+
+
+@dataclass(frozen=True)
+class Sitzung:
+    """Ein angemeldeter Benutzer im Firmenbetrieb."""
+
+    benutzer: Benutzer
+    verwalter: bool
+    bis: float  # Zeitpunkt, zu dem die Sitzung endet
+
+
+@dataclass
+class Abgleichsergebnis:
+    """Was ein Rechteabgleich in den Index geschrieben hat."""
+
+    freigaben: dict[str, dict] = field(default_factory=dict)  # Kennung -> Zahlen
+    konten: int = 0
+    konten_gesperrt: int = 0
+    konten_entfernt: int = 0
+    fehler: list[str] = field(default_factory=list)
+
+    @property
+    def in_ordnung(self) -> bool:
+        return not self.fehler
+
+
 # --- Phase 2: Klassifizierung, personenbezogene Daten, Duplikate, Bericht ----------
 
 
@@ -268,6 +357,27 @@ class Einstufung:
     sha256: str | None = None  # Stand der Datei bei der Entscheidung
     vorschlag: str | None = None  # was die Software zu dem Zeitpunkt vorschlug
     anmerkung: str = ""
+    herkunft: str = "docnode"  # oder der Name der Quelle, aus der die Angabe eingelesen wurde
+
+
+@dataclass(frozen=True)
+class Lenkung:
+    """Angaben zur Lenkung einer Datei oder eines Ordners: Freigabe und Prüfdatum.
+
+    Wie bei der Einstufung bleibt jede Zeile erhalten, gültig ist die letzte je
+    Ziel. `herkunft` sagt, ob die Angabe in docnode gemacht oder aus einer anderen
+    Quelle (etwa dem Dokumentenprogramm des Kunden) eingelesen wurde."""
+
+    ziel: str  # 'datei' oder 'ordner'
+    pfad: str
+    freigegeben_von: str | None  # None: nicht freigegeben
+    freigegeben_am: float | None
+    pruefdatum: str | None  # nächste Prüfung fällig am, JJJJ-MM-TT
+    von: str  # wer die Angabe eingetragen hat
+    am: float
+    sha256: str | None = None  # Stand der Datei bei der Freigabe
+    herkunft: str = "docnode"
+    anmerkung: str = ""
 
 
 @dataclass(frozen=True)
@@ -303,6 +413,11 @@ class Dokumentzeile:
     kennzeichnung: str | None
     personendaten: tuple[Personenfund, ...]
     duplikat: int | None  # Nummer der Duplikatgruppe im Bericht
+    freigegeben_von: str | None = None
+    freigegeben_am: float | None = None
+    pruefdatum: str | None = None  # JJJJ-MM-TT
+    lenkung_von: str | None = None  # Ordner, von dem Freigabe und Prüfdatum stammen
+    herkunft: str | None = None  # Quellen der Angaben, wenn nicht alles aus docnode stammt
 
 
 @dataclass(frozen=True)
@@ -320,6 +435,10 @@ class Ordnerzeile:
     mit_personendaten: int
     offen: int  # Dokumente ohne geltende Stufe
     abweichungen: int
+    freigegeben_von: str | None = None  # Freigabe des Ordners (auch geerbt)
+    freigegeben_am: float | None = None
+    pruefdatum: str | None = None
+    lenkung_von: str | None = None  # Ordner darüber, von dem Freigabe und Prüfdatum stammen
 
 
 @dataclass
@@ -338,4 +457,5 @@ class Bericht:
     ordner: list[Ordnerzeile]
     duplikate: list[Duplikatgruppe]
     verlauf: list[Einstufung] = field(default_factory=list)  # Entscheidungen, neueste zuerst
+    lenkungsverlauf: list[Lenkung] = field(default_factory=list)
     kennzeichnung_daten: str = ""  # z. B. "synthetischer Korpus"

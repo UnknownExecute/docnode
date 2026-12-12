@@ -150,6 +150,10 @@ export interface Kennzahlen {
   duplikatgruppen: number;
   dateien_in_duplikaten: number;
   ueberzaehlige_bytes: number;
+  freigegeben: number;
+  bestaetigt_ohne_freigabe: number;
+  mit_pruefdatum: number;
+  pruefung_faellig: number;
   je_stufe: { kennung: string; name: string; vorgeschlagen: number; bestaetigt: number }[];
   je_art: { art: string; name: string; schwere: Schwere; dokumente: number }[];
 }
@@ -166,6 +170,13 @@ export interface Berichtsordner {
   mit_personendaten: number;
   offen: number;
   abweichungen: number;
+  freigegeben_von: string | null;
+  /** Unix-Sekunden */
+  freigegeben_am: number | null;
+  /** "JJJJ-MM-TT" */
+  pruefdatum: string | null;
+  /** Ordner darüber, von dem Freigabe und Prüfdatum geerbt sind; null bei eigener Angabe */
+  lenkung_von: string | null;
 }
 
 export interface Ueberblick {
@@ -205,6 +216,15 @@ export interface Berichtsdokument {
   kennzeichnung: string | null;
   personendaten: Personendatum[];
   duplikat: number | null;
+  freigegeben_von: string | null;
+  /** Unix-Sekunden */
+  freigegeben_am: number | null;
+  /** "JJJJ-MM-TT" */
+  pruefdatum: string | null;
+  /** Ordner, von dem Freigabe und Prüfdatum geerbt sind. null: eigene Angabe oder keine. */
+  lenkung_von: string | null;
+  /** Name der fremden Quelle, wenn Stufe oder Freigabe eingelesen wurden. */
+  herkunft: string | null;
 }
 
 export interface Dokumentliste {
@@ -213,7 +233,8 @@ export interface Dokumentliste {
   dokumente: Berichtsdokument[];
 }
 
-export type NurFilter = "abweichungen" | "personendaten" | "duplikate" | "fehler";
+export type NurFilter =
+  | "abweichungen" | "personendaten" | "duplikate" | "fehler" | "ohne_freigabe" | "pruefung_faellig";
 
 /** Parameter von GET /api/bericht/dokumente. Leere Angaben filtern nicht. */
 export interface Dokumentfilter {
@@ -247,4 +268,61 @@ export interface Verlaufseintrag {
   am: number;
   vorschlag: string | null;
   anmerkung: string;
+  /** "docnode" oder der Name der Quelle, aus der eingelesen wurde. */
+  herkunft: string;
+}
+
+/** Was POST /api/lenkung ändern soll. Weggelassenes bleibt unverändert.
+ *  `pruefdatum`: "JJJJ-MM-TT" setzt, "" löscht. */
+export interface Lenkungsaenderung {
+  freigabe?: "erteilen" | "zuruecknehmen";
+  pruefdatum?: string;
+}
+
+/** Eintrag von GET /api/lenkung/verlauf. */
+export interface Lenkungseintrag {
+  ziel: "datei" | "ordner";
+  pfad: string;
+  freigegeben_von: string | null;
+  freigegeben_am: number | null;
+  pruefdatum: string | null;
+  von: string;
+  am: number;
+  herkunft: string;
+  anmerkung: string;
+}
+
+// Wer vor der Oberfläche sitzt. Am Einzelplatz gibt es keine Anmeldung, und alles ist erlaubt.
+export interface Ich {
+  firmenbetrieb: boolean;
+  angemeldet: boolean;
+  name: string | null;
+  verwalter: boolean;
+}
+
+// --- Verwaltung im Firmenbetrieb ----------------------------------------------
+export interface Rechteordner {
+  kennung: string;
+  dateien: number;
+  dateien_mit_rechten: number;
+  pfade: number;
+  gelesen: number | null; // ältester Stand der Rechte, Unix-Zeit
+  freigaberechte: boolean;
+}
+
+export interface Rechteverwaltung {
+  ordner: Rechteordner[];
+  konten: { aktiv: number; gesperrt: number };
+  abgleich: { zeit: number | null; fehler: string[]; konten: number; laeuft: boolean } | null;
+  abgleich_minuten: number;
+  hoechstalter_stunden: number;
+}
+
+export interface Protokolleintrag {
+  zeit: string; // ISO-Zeit
+  benutzer: string;
+  werkzeug: string;
+  frage: string | null;
+  dateien: string[];
+  abgelehnt?: string;
 }

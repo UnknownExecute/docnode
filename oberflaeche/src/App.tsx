@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { holeStand, suche } from "./api";
+import { ABGEMELDET, holeStand, meldeAb, suche } from "./api";
 import { Bericht } from "./Bericht";
+import { Verwaltung } from "./Verwaltung";
 import { mehrzahl, statusText } from "./hilfen";
 import { Ordnerlade } from "./Ordnerlade";
 import { Trefferliste } from "./Trefferliste";
 import type { Modus, Stand, Suchantwort } from "./typen";
 import { Vorschau } from "./Vorschau";
+import { useIch } from "./zugang";
 
 const ABFRAGE_MS = 1500;
 const ENTPRELLUNG_MS = 350;
@@ -16,11 +18,12 @@ const SUCHARTEN: { modus: Modus; name: string; hilfe: string }[] = [
   { modus: "vektor", name: "Bedeutung", hilfe: "Findet auch anders formulierte Stellen" },
 ];
 
-type Ansicht = "suche" | "bericht";
+type Ansicht = "suche" | "bericht" | "verwaltung";
 
 const ANSICHTEN: { ansicht: Ansicht; name: string; hilfe: string }[] = [
   { ansicht: "suche", name: "Suche", hilfe: "In den Dokumenten suchen" },
   { ansicht: "bericht", name: "Bericht", hilfe: "Klassifizierung, personenbezogene Daten und Duplikate" },
+  { ansicht: "verwaltung", name: "Verwaltung", hilfe: "Stand der Windows-Rechte und Protokoll der Zugriffe" },
 ];
 
 const BEISPIELE = [
@@ -30,6 +33,9 @@ const BEISPIELE = [
 ];
 
 export function App() {
+  const ich = useIch();
+  // Im Firmenbetrieb verwalten nur Verwalter Ordner und Bericht. Alle anderen suchen.
+  const darfVerwalten = !ich.firmenbetrieb || ich.verwalter;
   const [ansicht, setzeAnsicht] = useState<Ansicht>("suche");
   const [stand, setzeStand] = useState<Stand | null>(null);
   const [dienstWeg, setzeDienstWeg] = useState(false);
@@ -147,7 +153,15 @@ export function App() {
 
   const arbeit = stand?.arbeit;
   const arbeitet = !!arbeit && arbeit.zustand !== "ruht";
-  const keinOrdner = !!stand && stand.ordner.length === 0;
+  const keinOrdner = darfVerwalten && !!stand && stand.ordner.length === 0;
+
+  async function abmelden() {
+    try {
+      await meldeAb();
+    } finally {
+      window.dispatchEvent(new Event(ABGEMELDET));
+    }
+  }
 
   return (
     <div className="seite" onKeyDown={tasteImHauptbereich}>
@@ -155,8 +169,8 @@ export function App() {
         <div className="marke" aria-label="docnode">
           docnode
         </div>
-        <div className="suchart ansichtwahl" role="radiogroup" aria-label="Bereich">
-          {ANSICHTEN.map((a) => (
+        <div className="suchart ansichtwahl" role="radiogroup" aria-label="Bereich" hidden={!darfVerwalten}>
+          {ANSICHTEN.filter((a) => a.ansicht !== "verwaltung" || ich.firmenbetrieb).map((a) => (
             <button
               key={a.ansicht}
               type="button"
@@ -169,7 +183,7 @@ export function App() {
             </button>
           ))}
         </div>
-        {ansicht === "bericht" && <div className="kopf-luecke" />}
+        {ansicht !== "suche" && <div className="kopf-luecke" />}
         <form className="suche" role="search" onSubmit={sucheSofort} hidden={ansicht !== "suche"}>
           <input
             ref={suchfeld}
@@ -197,16 +211,28 @@ export function App() {
             ))}
           </div>
         </form>
-        <button
-          type="button"
-          className={arbeitet ? "statusknopf arbeitet" : "statusknopf"}
-          aria-haspopup="dialog"
-          title="Ordner und Zustand anzeigen"
-          onClick={() => oeffneLade(false)}
-        >
-          <span className="statuspunkt" aria-hidden="true" />
-          {statusText(stand)}
-        </button>
+        {darfVerwalten && (
+          <button
+            type="button"
+            className={arbeitet ? "statusknopf arbeitet" : "statusknopf"}
+            aria-haspopup="dialog"
+            title="Ordner und Zustand anzeigen"
+            onClick={() => oeffneLade(false)}
+          >
+            <span className="statuspunkt" aria-hidden="true" />
+            {statusText(stand)}
+          </button>
+        )}
+        {ich.firmenbetrieb && (
+          <div className="konto">
+            <span className="konto-name" title={ich.verwalter ? "Verwalter" : "Angemeldet"}>
+              {ich.name}
+            </span>
+            <button type="button" onClick={() => void abmelden()}>
+              Abmelden
+            </button>
+          </div>
+        )}
       </header>
 
       {arbeitet && arbeit && (
@@ -235,7 +261,9 @@ export function App() {
       )}
 
       <main className="haupt">
-        {keinOrdner ? (
+        {ansicht === "verwaltung" ? (
+          <Verwaltung />
+        ) : keinOrdner ? (
           <div className="leerzustand">
             <h1>Noch kein Ordner gewählt</h1>
             <p>

@@ -64,7 +64,7 @@ gemeinsamen Datentypen und `netzsperre.py` setzt die Netzwerkregel durch.
 - **Rechte werden gespeichert, aber noch nicht geprüft.** Phase 0 legt Unix-Rechte und Besitzer
   ab. Für Windows-Rechte und Gruppen gibt es einen Machbarkeitstest mit Prototyp
   (`docs/rechtepruefung.md`): Die Prüfung aus gespeicherten Zugriffslisten ist gegen Samba bestätigt,
-  Abgleich und Anmeldung im Dienst fehlen noch.
+  der Abgleich läuft als `docnode rechte-abgleich`. Anmeldung und Einbau in den Dienst fehlen noch.
 
 ## Bekannte Grenzen
 
@@ -173,6 +173,9 @@ Dateirechte der Domäne geprüft werden. Einzelheiten, Anleitung und Ausblick in
 | `auskunft.py` | Lesender Zugang zum Index für Abfragen von außen, je Abfrage mit Benutzer. |
 | `rechte.py` | Wer darf welche Datei lesen. Heute Freigabe je Quellordner. |
 | `protokoll.py` | Je Abfrage eine Zeile: Zeit, Benutzer, Frage, gelieferte Dateien. |
+| `acl.py` | Windows-Sicherheitsbeschreibung zerlegen, Zugriffsprüfung nachrechnen. Ohne Netz. |
+| `rechteabgleich.py` | Phase 3, Hauptprozess: Einstellungen lesen, Hilfsprozess starten, Rechte und Konten in den Index übernehmen. Unvollständig gelesene Freigaben behalten den alten Stand. |
+| `rechte_leser.py` | Hilfsprozess des Abgleichs, der einzige Teil mit Verbindung ins Firmennetz. Sperrt sich selbst auf die eingetragenen Server. Benutzt `smb_rechte.py` (Rechte über SMB) und `verzeichnis_ldap.py` (Konten und Gruppen über LDAPS). |
 
 ## Phase 2: Klassifizierungsbericht
 
@@ -202,9 +205,25 @@ danach. Die Messung steht in `docs/messung_synthetisch_bericht.md`.
 - **Entscheidungen werden nur angefügt.** Jede Zeile nennt Ziel, Stufe, Benutzer, Zeit, die
   Prüfsumme der Datei und den damaligen Vorschlag. Gültig ist die letzte Zeile je Ziel, die
   übrigen sind der Verlauf. Zurücknehmen ist eine Zeile ohne Stufe. Der Schlüssel ist der
-  Indexpfad, damit eine Entscheidung das erneute Einlesen überlebt. Weitere Angaben zur Lenkung
-  von Dokumenten (etwa Verantwortlicher, Prüfdatum) kämen als neue Spalten dazu. Sie sind bewusst
-  noch nicht angelegt, solange nicht geklärt ist, was gebraucht wird.
+  Indexpfad, damit eine Entscheidung das erneute Einlesen überlebt.
+- **Je Dokument drei Angaben zur Lenkung: Vertraulichkeit, Freigabe, Prüfdatum.** Die
+  Vertraulichkeit ist die bestätigte Stufe. Freigabe (wer, wann) und Prüfdatum (nächste Prüfung
+  fällig am) stehen in einer eigenen Tabelle `lenkung`, die wie die Einstufungen nur angefügt
+  wird (`lenkung.py`). Beides lässt sich für eine Datei oder einen Ordner eintragen. Ohne eigene
+  Angabe gilt für eine Datei, was am nächsten Ordner darüber steht. Bekommt sie eine eigene
+  Angabe, ist der Ausgangspunkt das, was bis dahin vom Ordner galt, und danach gilt ihre eigene
+  Zeile als Ganzes. Eine Freigabe an der Datei merkt sich deren Prüfsumme. Der Bericht meldet
+  „Datei seit der Freigabe geändert“ und „Prüfung fällig seit …“. Eine Freigabe setzt keine
+  bestätigte Stufe voraus; der Bericht zählt aber, was bestätigt und nicht freigegeben ist.
+- **Die Angaben können von außen kommen.** Viele Betriebe führen diese Angaben schon in einem
+  anderen Programm. Eine feste Anbindung gibt es nicht. `docnode lenkung-import DATEI --quelle NAME`
+  liest eine CSV-Datei mit den Spalten `pfad`, `ziel`, `vertraulichkeit`, `freigegeben_von`,
+  `freigegeben_am`, `pruefdatum` (nur `pfad` ist Pflicht, leere Felder ändern nichts). Jede
+  Einstufung und jede Lenkungszeile trägt ihre `herkunft` (`docnode` oder den Namen der Quelle),
+  der Bericht zeigt sie als „Eingelesen aus“. Wiederholtes Einlesen schreibt nichts Neues,
+  fehlerhafte Zeilen werden gemeldet und übersprungen. Eine spätere Anbindung an ein bestimmtes
+  Programm müsste nur diese Zeilen liefern. Spricht sie dafür mit einem Server, gehört sie nach
+  Regel 2 in einen eigenen Hilfsprozess.
 - **Stufen sind frei benennbar.** Jede Stufe hat eine feste Kennung und einen Namen. Regeln und
   Entscheidungen verweisen auf die Kennung, Umbenennen ändert also nichts. Die Reihenfolge ist
   die Rangfolge. Eine Stufe, die noch vergeben ist, lässt sich nicht entfernen.
@@ -242,7 +261,11 @@ danach. Die Messung steht in `docs/messung_synthetisch_bericht.md`.
   dem synthetischen Korpus.
 - Der Bericht wird bei jedem Abruf neu gebaut und lädt dafür alle Befunde. Für den Einzelplatz
   reicht das. Bei sehr großen Beständen braucht es einen gespeicherten Stand.
-- Wer bestätigt, ist der am Rechner angemeldete Benutzer. Rollen (wer darf einstufen) gehören zu
+- Das Einlesen aus einer anderen Quelle geht nur über die Kommandozeile und ordnet nur über den
+  Indexpfad zu. Es baut je Zeile mit einer Stufe den Bericht neu und ist für sehr große Listen
+  langsam. Gelöschte Zeilen der Quelle nimmt es nicht zurück. Mit dem Export eines echten
+  Programms ist es noch nicht erprobt.
+- Wer bestätigt oder freigibt, ist der am Rechner angemeldete Benutzer. Rollen (wer darf einstufen) gehören zu
   Phase 3, ebenso die Frage, wer den Bericht sehen darf. Die Claude-Anbindung kennt den Bericht nicht.
 - In der Oberfläche lassen sich Stufen umbenennen, ergänzen und umordnen. Regeln ändert man über
   `docnode klassifizierung --laden DATEI`. Eine Stufe, auf die eine Regel verweist, lässt sich
@@ -250,3 +273,20 @@ danach. Die Messung steht in `docs/messung_synthetisch_bericht.md`.
 - Die Zuordnung „welche Stufe darf in die Cloud-OCR“ nutzt die Stufen noch nicht.
 - `testdaten/korpus_bericht` enthält erfundene Personen und Nummern. Die IBAN und ein Teil der
   Sozialversicherungsnummern haben gültige Prüfziffern, gehören aber zu niemandem.
+
+## Phase 3: Firmenbetrieb
+
+`docnode dienst --firmenbetrieb` macht aus dem Dienst einen Server für mehrere Benutzer:
+Anmeldung mit dem Windows-Konto, Treffer nach Windows-Rechten, Rechteabgleich im Takt, Protokoll.
+Einrichtung und Grenzen stehen in `docs/firmenbetrieb.md`, die Rechteprüfung in `docs/rechtepruefung.md`.
+
+| Modul | Aufgabe |
+| --- | --- |
+| `anmeldung.py` | `Zugang`: Anmeldung, Sitzungen im Arbeitsspeicher, Rollen, Rechtefilter je Benutzer, Bremse bei Fehlversuchen. |
+| `rechte_leser.py` | Hilfsprozess. Prüft zusätzlich Name und Kennwort am Verzeichnis (Auftrag `anmeldung`). |
+| `rechteabgleich.py` | `lade_serverangaben` für `[server]`, `Rechtetakt` wiederholt den Abgleich im Dienst. |
+| `web.py` | Sitzungsprüfung vor allen `/api/`-Routen. Was nicht ausdrücklich für Benutzer freigegeben ist, braucht Verwaltungsrechte. |
+
+Entscheidungen: Der Dienst selbst bleibt hinter der Netzsperre, Kennwörter prüft nur der
+Hilfsprozess. Neue Routen sind für Benutzer gesperrt, bis sie in `web._FUER_BENUTZER` stehen.
+Die Sitzung liest das Konto bei jeder Anfrage neu aus dem Index.

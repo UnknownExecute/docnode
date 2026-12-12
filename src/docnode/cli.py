@@ -73,6 +73,25 @@ def _parser() -> argparse.ArgumentParser:
     e.add_argument("--als-ordner", action="store_true", help="Der Pfad ist ein Ordner")
     e.add_argument("--anmerkung", default="")
 
+    le = befehle.add_parser("lenken", help="Freigabe und Prüfdatum für eine Datei oder einen Ordner eintragen")
+    le.add_argument("pfad", help="Indexpfad der Datei oder des Ordners, wie im Bericht")
+    le.add_argument("--db", default=STANDARD_DB)
+    le.add_argument("--als-ordner", action="store_true", help="Der Pfad ist ein Ordner")
+    freigabe = le.add_mutually_exclusive_group()
+    freigabe.add_argument("--freigeben", action="store_true", help="Freigabe durch den angemeldeten Benutzer")
+    freigabe.add_argument("--freigabe-zuruecknehmen", action="store_true")
+    le.add_argument("--pruefdatum", default=None, metavar="DATUM",
+                    help='Nächste Prüfung fällig am (JJJJ-MM-TT oder TT.MM.JJJJ), "-" löscht es')
+    le.add_argument("--anmerkung", default="")
+
+    li = befehle.add_parser("lenkung-import", help="Vertraulichkeit, Freigabe und Prüfdatum aus einer "
+                                                   "CSV-Datei einlesen (z. B. Export eines anderen Programms)")
+    li.add_argument("datei", help="CSV mit den Spalten pfad, ziel, vertraulichkeit, freigegeben_von, "
+                                  "freigegeben_am, pruefdatum (nur pfad ist Pflicht)")
+    li.add_argument("--quelle", required=True, help="Name der Quelle, steht danach an jeder Angabe")
+    li.add_argument("--db", default=STANDARD_DB)
+    li.add_argument("--nur-pruefen", action="store_true", help="Nichts schreiben, nur melden")
+
     kl = befehle.add_parser("klassifizierung", help="Stufen und Regeln als JSON zeigen oder laden")
     kl.add_argument("--db", default=STANDARD_DB)
     kl.add_argument("--laden", default=None, metavar="DATEI", help="Stufen und Regeln aus dieser JSON-Datei")
@@ -95,6 +114,20 @@ def _parser() -> argparse.ArgumentParser:
     d.add_argument("--abgleich-sekunden", type=float, default=300.0,
                    help="Abstand des regelmäßigen Abgleichs (Standard 300)")
     d.add_argument("--kein-browser", action="store_true", help="Den Browser nicht selbst öffnen")
+    d.add_argument("--firmenbetrieb", default=None, metavar="DATEI",
+                   help="Phase 3: Dienst für das Firmennetz mit Anmeldung am Verzeichnis und Treffern nach "
+                        "Windows-Rechten. DATEI sind die Einstellungen (TOML, docs/firmenbetrieb.md). "
+                        "--port gilt dann nicht, Adresse und Port stehen in den Einstellungen")
+
+    r = befehle.add_parser(
+        "rechte-abgleich",
+        help="Phase 3: Windows-Rechte der Freigaben und Konten der Domäne in den Index übernehmen. "
+             "Nur ein Hilfsprozess spricht dabei mit Dateiserver und Verzeichnis")
+    r.add_argument("--db", default=STANDARD_DIENST_DB)
+    r.add_argument("--einstellungen", required=True, metavar="DATEI",
+                   help="Server, Freigaben und Dienstkonto als TOML (Aufbau: docs/rechtepruefung.md)")
+    r.add_argument("--alle-minuten", type=float, default=0.0, metavar="N",
+                   help="Den Abgleich alle N Minuten wiederholen, bis Strg+C (Standard: einmal)")
 
     c = befehle.add_parser(
         "mcp", help="Claude-Anbindung: Index als MCP-Server für Claude Desktop (sendet "
@@ -192,6 +225,46 @@ def _mcp(args) -> int:
     return 0
 
 
+def _rechte_abgleich(args) -> int:
+    """Liest Rechte und Konten über den Hilfsprozess und schreibt sie in den Index."""
+    import time
+
+    from . import rechteabgleich
+    from .speicher import Speicher
+
+    if not Path(args.db).is_file():
+        print(f"Index {args.db} nicht gefunden. Zuerst `docnode dienst` oder "
+              "`docnode indexieren` ausführen.", file=sys.stderr)
+        return 2
+    try:
+        auftrag, kennwort_datei = rechteabgleich.lade_einstellungen(args.einstellungen)
+        kennwort = rechteabgleich.lies_kennwort(kennwort_datei)
+    except rechteabgleich.EinstellungsFehler as fehler:
+        print(str(fehler), file=sys.stderr)
+        return 2
+    speicher = Speicher(args.db)
+    try:
+        while True:
+            ergebnis = rechteabgleich.gleiche_ab(speicher, auftrag, kennwort)
+            for kennung, z in ergebnis.freigaben.items():
+                print(f"{kennung}: {z['pfade']} Pfade in {z['sekunden']:.1f} s, {z['geaendert']} geändert, "
+                      f"{z['entfernt']} entfernt, {z['nicht_lesbar']} nicht lesbar, "
+                      f"{z['verschiedene']} verschiedene Zugriffslisten. Freigaberechte: {z['freigaberechte']}")
+            if auftrag.verzeichnis:
+                print(f"Konten: {ergebnis.konten} gelesen, davon {ergebnis.konten_gesperrt} gesperrt, "
+                      f"{ergebnis.konten_entfernt} nicht mehr im Verzeichnis")
+            for meldung in ergebnis.fehler:
+                print(f"Fehler: {meldung}", file=sys.stderr)
+            if args.alle_minuten <= 0:
+                return 0 if ergebnis.in_ordnung else 1
+            sys.stdout.flush()
+            time.sleep(args.alle_minuten * 60)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        speicher.schliessen()
+
+
 def _dienst(args) -> int:
     """Startet den Dienst und blockiert, bis er mit Strg+C beendet wird."""
     import threading
@@ -219,6 +292,8 @@ def _dienst(args) -> int:
             print(fehler, file=sys.stderr)
             dienst.stoppen()
             return 2
+    if args.firmenbetrieb:
+        return _firmenbetrieb(args, dienst)
     dienst.starten()
     adresse = f"http://127.0.0.1:{args.port}"
     print(f"docnode läuft unter {adresse} (beenden mit Strg+C)", flush=True)
@@ -230,6 +305,63 @@ def _dienst(args) -> int:
         uvicorn.run(erzeuge_app(dienst, port=args.port), host="127.0.0.1", port=args.port,
                     log_level="warning")
     finally:
+        dienst.stoppen()
+    return 0
+
+
+def _firmenbetrieb(args, dienst) -> int:
+    """Dienst für das Firmennetz: Anmeldung, Rechte je Benutzer, Rechteabgleich im Hintergrund."""
+    import ipaddress
+
+    import uvicorn
+
+    from . import rechteabgleich
+    from .anmeldung import Zugang, pruefe_am_verzeichnis
+    from .protokoll import Protokoll
+    from .speicher import Speicher
+    from .web import erzeuge_app
+
+    try:
+        auftrag, kennwort_datei = rechteabgleich.lade_einstellungen(args.firmenbetrieb)
+        angaben = rechteabgleich.lade_serverangaben(args.firmenbetrieb)
+        if auftrag.verzeichnis is None:
+            raise rechteabgleich.EinstellungsFehler(
+                "Für den Firmenbetrieb fehlt der Abschnitt [verzeichnis] (Anmeldung der Benutzer).")
+        try:
+            nur_lokal = ipaddress.ip_address(angaben.adresse).is_loopback
+        except ValueError:
+            nur_lokal = angaben.adresse == "localhost"
+        if not nur_lokal and not angaben.tls_zertifikat and not angaben.ohne_tls:
+            raise rechteabgleich.EinstellungsFehler(
+                "Im Firmennetz gehen Kennwörter über die Leitung. Bitte tls_zertifikat und tls_schluessel "
+                "angeben, oder ohne_tls = true setzen, wenn ein Proxy davor verschlüsselt.")
+        kennwort = rechteabgleich.lies_kennwort(kennwort_datei) if angaben.abgleich_minuten > 0 else ""
+    except rechteabgleich.EinstellungsFehler as fehler:
+        print(str(fehler), file=sys.stderr)
+        dienst.stoppen()
+        return 2
+    verzeichnis, domaene = auftrag.verzeichnis, auftrag.domaene
+    db = Path(args.db)
+    zugang = Zugang(
+        Speicher(db, nur_lesen=True, mehrere_threads=True), angaben,
+        lambda name, wort: pruefe_am_verzeichnis(verzeichnis, domaene, name, wort),
+        dienst.merke_verzeichniskonto,
+        protokoll=Protokoll(db.with_name(db.stem + ".protokoll.jsonl")))
+    takt = rechteabgleich.Rechtetakt(db, auftrag, kennwort, angaben.abgleich_minuten)
+    dienst.starten()
+    takt.starten()
+    sicher = bool(angaben.tls_zertifikat)
+    print(f"docnode läuft im Firmenbetrieb unter {'https' if sicher else 'http'}://{angaben.adresse}:"
+          f"{angaben.port} (beenden mit Strg+C). Rechteabgleich "
+          + (f"alle {angaben.abgleich_minuten:g} Minuten." if angaben.abgleich_minuten > 0 else "aus."),
+          flush=True)
+    try:
+        uvicorn.run(erzeuge_app(dienst, port=angaben.port, zugang=zugang, rechtetakt=takt),
+                    host=angaben.adresse, port=angaben.port, log_level="warning",
+                    ssl_certfile=angaben.tls_zertifikat, ssl_keyfile=angaben.tls_schluessel)
+    finally:
+        takt.stoppen()
+        zugang.schliessen()
         dienst.stoppen()
     return 0
 
@@ -253,6 +385,38 @@ def _phase2(args, speicher) -> int:
         print(json.dumps(klassifizierung.als_dict(klassifizierung.lies(speicher)),
                          ensure_ascii=False, indent=2))
         return 0
+
+    if args.befehl == "lenken":
+        from . import lenkung
+
+        freigabe = "erteilen" if args.freigeben else ("zuruecknehmen" if args.freigabe_zuruecknehmen else None)
+        pruefdatum = "" if args.pruefdatum == "-" else args.pruefdatum
+        try:
+            n = lenkung.setze(speicher, angemeldeter_benutzer(), "ordner" if args.als_ordner else "datei",
+                              [args.pfad], freigabe=freigabe, pruefdatum=pruefdatum, anmerkung=args.anmerkung)
+        except lenkung.LenkungsFehler as fehler:
+            print(fehler, file=sys.stderr)
+            return 2
+        print("Vermerkt." if n else "Nichts geändert, diese Angaben gelten schon.")
+        return 0
+
+    if args.befehl == "lenkung-import":
+        from . import lenkung
+
+        try:
+            e = lenkung.importiere(speicher, angemeldeter_benutzer(), Path(args.datei), args.quelle,
+                                   nur_pruefen=args.nur_pruefen)
+        except lenkung.LenkungsFehler as fehler:
+            print(fehler, file=sys.stderr)
+            return 2
+        wort = "würden übernommen" if args.nur_pruefen else "übernommen"
+        print(f"{e['zeilen']} Zeilen gelesen. {e['einstufungen']} Stufen und {e['lenkungen']} Angaben zu "
+              f"Freigabe oder Prüfdatum {wort}, {len(e['fehler'])} Zeilen mit Fehler.")
+        if e["nicht_verwendete_spalten"]:
+            print("Nicht verwendete Spalten: " + ", ".join(e["nicht_verwendete_spalten"]))
+        for f in e["fehler"][:50]:
+            print(f"  Zeile {f['zeile']}: {f['fehler']}", file=sys.stderr)
+        return 1 if e["fehler"] else 0
 
     if args.befehl == "einstufen":
         schema = klassifizierung.lies(speicher)
@@ -344,6 +508,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.befehl == "mcp":
         return _mcp(args)
+    if args.befehl == "rechte-abgleich":
+        return _rechte_abgleich(args)
 
     if args.befehl == "indexieren":
         from .pipeline import indexiere, pruefe_trennung
@@ -390,7 +556,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Index {args.db} nicht gefunden. Zuerst `docnode indexieren` ausführen.", file=sys.stderr)
         return 2
     speicher = Speicher(args.db)
-    if args.befehl in ("bericht", "einstufen", "klassifizierung", "bericht-auswerten"):
+    if args.befehl in ("bericht", "einstufen", "klassifizierung", "bericht-auswerten", "lenken",
+                       "lenkung-import"):
         return _phase2(args, speicher)
     einbetter = _einbetter_zum_index(speicher)
 

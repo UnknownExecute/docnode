@@ -85,3 +85,29 @@ def test_proxy_nur_fuer_hilfsprozess_mit_netz(monkeypatch):
         assert ocr._starte(befehl, 30, mit_netz=True).stdout.decode().strip() == "http://127.0.0.1:3128"
     finally:
         netzsperre.freigeben()
+
+
+def test_ausnahme_nur_fuer_eingetragene_server_und_ports():
+    """Der Hilfsprozess des Rechteabgleichs erreicht nur die genannten Adressen."""
+    import socket
+
+    try:
+        netzsperre.sperren({"192.0.2.10": {445}})
+        assert netzsperre._ist_erlaubt(socket.AF_INET, ("192.0.2.10", 445))
+        assert not netzsperre._ist_erlaubt(socket.AF_INET, ("192.0.2.10", 80))      # anderer Port
+        assert not netzsperre._ist_erlaubt(socket.AF_INET, ("192.0.2.11", 445))     # anderer Rechner
+        assert not netzsperre._ist_erlaubt(socket.AF_INET, ("fs1.firma.test", 445))  # Name statt Adresse
+        assert netzsperre._ist_erlaubt(socket.AF_INET6, ("::ffff:192.0.2.10", 445, 0, 0))
+        assert netzsperre._ist_erlaubt(socket.AF_INET, ("127.0.0.1", 9))
+        with pytest.raises(netzsperre.NetzwerkGesperrt):
+            socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect(("192.0.2.11", 445))
+        netzsperre.sperren()  # ohne Angabe gilt wieder die volle Sperre
+        assert not netzsperre._ist_erlaubt(socket.AF_INET, ("192.0.2.10", 445))
+    finally:
+        netzsperre.freigeben()
+
+
+def test_loese_auf_uebersetzt_namen_in_adressen():
+    adressen = netzsperre.loese_auf({"localhost": {445}, "127.0.0.1": {636}, "gibt.es.nicht.invalid": {1}})
+    assert adressen["127.0.0.1"] == {445, 636}
+    assert all(ip in ("127.0.0.1", "::1") for ip in adressen)

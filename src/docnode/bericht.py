@@ -12,7 +12,7 @@ import csv
 import html
 import io
 import time
-from datetime import datetime
+from datetime import date, datetime
 
 import numpy as np
 
@@ -31,7 +31,8 @@ FORMATE = {
 
 EINORDNUNG = (
     "Dieser Bericht ist ein Inventar der indexierten Dokumente mit einem Vorschlag für die "
-    "Klassifizierung. Die Vorschläge stammen aus Regeln (Pfad, Text, erkannte personenbezogene "
+    "Klassifizierung, dazu je Dokument Vertraulichkeit (bestätigte Stufe), Freigabe und Prüfdatum. "
+    "Die Vorschläge stammen aus Regeln (Pfad, Text, erkannte personenbezogene "
     "Daten, Kennzeichnung im Dokument) und aus dem Vergleich mit bereits bestätigten Dokumenten. "
     "Als klassifiziert gilt ein Dokument erst, wenn ein Mensch die Stufe bestätigt hat, direkt "
     "oder über seinen Ordner. Der Bericht unterstützt damit die Maßnahmen A.5.9 (Inventar), "
@@ -88,6 +89,10 @@ def erstelle(speicher: Speicher, bereich: str | None = None, *, jetzt: float | N
     alle = speicher.einstufungen()
     datei_stufen = {e.pfad: e for e in alle if e.ziel == "datei" and schema.rang(e.stufe) >= 0}
     ordner_stufen = {e.pfad: e for e in alle if e.ziel == "ordner" and schema.rang(e.stufe) >= 0}
+    lenkungen = speicher.lenkungen()
+    datei_lenkung = {l.pfad: l for l in lenkungen if l.ziel == "datei"}
+    ordner_lenkung = {l.pfad: l for l in lenkungen if l.ziel == "ordner"}
+    heute = date.fromtimestamp(jetzt or time.time()).isoformat()
     stimmen = _modell_stimmen(speicher, schema, praefix, datei_stufen)
     gruppen = duplikate.finde_gruppen(speicher.duplikat_merkmale(praefix))
     gruppe_von = {pfad: nummer for nummer, g in enumerate(gruppen, start=1) for pfad in g.pfade}
@@ -117,6 +122,20 @@ def erstelle(speicher: Speicher, bereich: str | None = None, *, jetzt: float | N
         kennzeichnung = befund.kennzeichnung if befund and schema.rang(befund.kennzeichnung) >= 0 else None
         if stufe is not None and kennzeichnung is not None and kennzeichnung != stufe:
             hinweise.append(f"Kennzeichnung im Dokument („{schema.name(kennzeichnung)}“) weicht ab")
+        # Lenkung: eigene Angabe, sonst die des nächsten Ordners
+        lenk_ordner = None
+        lenk = datei_lenkung.get(eintrag.rel_pfad)
+        if lenk is None:
+            lenk_ordner = next((o for o in _ordner_von(eintrag.rel_pfad) if o in ordner_lenkung), None)
+            lenk = ordner_lenkung[lenk_ordner] if lenk_ordner else None
+        if lenk is not None:
+            if lenk.freigegeben_von and lenk.sha256 and eintrag.sha256 and lenk.sha256 != eintrag.sha256:
+                hinweise.append("Datei seit der Freigabe geändert")
+            if lenk.pruefdatum and lenk.pruefdatum < heute:
+                hinweise.append(f"Prüfung fällig seit {datum_text(lenk.pruefdatum)}")
+        stufe_aus = eigene or (ordner_stufen[geerbt] if geerbt else None)
+        fremd = sorted({angabe.herkunft for angabe in (stufe_aus, lenk)
+                        if angabe is not None and angabe.herkunft != "docnode"})
         dokumente.append(Dokumentzeile(
             pfad=eintrag.rel_pfad, groesse=eintrag.groesse, geaendert=eintrag.geaendert,
             seiten=eintrag.seiten, fehler=eintrag.fehler, vorschlag=vorschlag, gruende=gruende,
@@ -124,6 +143,10 @@ def erstelle(speicher: Speicher, bereich: str | None = None, *, jetzt: float | N
             abweichung="; ".join(hinweise) or None, kennzeichnung=kennzeichnung,
             personendaten=befund.personendaten if befund else (),
             duplikat=gruppe_von.get(eintrag.rel_pfad),
+            freigegeben_von=lenk.freigegeben_von if lenk else None,
+            freigegeben_am=lenk.freigegeben_am if lenk else None,
+            pruefdatum=lenk.pruefdatum if lenk else None,
+            lenkung_von=lenk_ordner, herkunft=", ".join(fremd) or None,
         ))
 
     sammlung: dict[str, dict] = {}
@@ -142,6 +165,8 @@ def erstelle(speicher: Speicher, bereich: str | None = None, *, jetzt: float | N
         eigene = ordner_stufen.get(ordner)
         geerbt = next((o for o in _ordner_von(ordner + "/x")[1:] if o in ordner_stufen), None)
         quelle = eigene or (ordner_stufen[geerbt] if geerbt else None)
+        lenk_ordner = next((o for o in _ordner_von(ordner + "/x") if o in ordner_lenkung), None)
+        lenk = ordner_lenkung[lenk_ordner] if lenk_ordner else None
         ordner_zeilen.append(Ordnerzeile(
             pfad=ordner, dokumente=s["n"], je_stufe=s["je"],
             vorschlag=max(s["je"], key=schema.rang) if s["je"] else None,
@@ -150,6 +175,10 @@ def erstelle(speicher: Speicher, bereich: str | None = None, *, jetzt: float | N
             bestaetigt_von=quelle.von if quelle else None,
             bestaetigt_am=quelle.am if quelle else None,
             mit_personendaten=s["pd"], offen=s["offen"], abweichungen=s["abw"],
+            freigegeben_von=lenk.freigegeben_von if lenk else None,
+            freigegeben_am=lenk.freigegeben_am if lenk else None,
+            pruefdatum=lenk.pruefdatum if lenk else None,
+            lenkung_von=lenk_ordner if lenk_ordner != ordner else None,
         ))
 
     verlauf = [e for e in speicher.einstufungsverlauf(hoechstens=5000)
@@ -160,6 +189,8 @@ def erstelle(speicher: Speicher, bereich: str | None = None, *, jetzt: float | N
         schema=schema, regelstand=klassifizierung.regelstand(schema),
         einbetter=speicher.einbetter_name, dokumente=dokumente, ordner=ordner_zeilen,
         duplikate=gruppen, verlauf=verlauf, kennzeichnung_daten=kennzeichnung_daten,
+        lenkungsverlauf=[l for l in speicher.lenkungsverlauf(hoechstens=5000)
+                         if not praefix or (l.pfad + "/").startswith(praefix)],
     )
 
 
@@ -181,6 +212,7 @@ def kennzahlen(bericht: Bericht) -> dict:
         if n:
             je_art.append({"art": art, "name": name, "schwere": schwere, "dokumente": n})
     besonders = sum(any(personendaten.schwere(f.art) == "besonders" for f in d.personendaten) for d in dok)
+    heute = date.fromtimestamp(bericht.erstellt).isoformat()
     ab_vertraulich = [d for d in dok if d.stufe and schema.rang(d.stufe) > schema.rang(schema.standard)]
     return {
         "dokumente": len(dok),
@@ -193,6 +225,10 @@ def kennzahlen(bericht: Bericht) -> dict:
         "nicht_lesbar": sum(d.fehler is not None for d in dok),
         "mit_kennzeichnung": sum(d.kennzeichnung is not None for d in dok),
         "schutzbeduerftig_ohne_kennzeichnung": sum(d.kennzeichnung is None for d in ab_vertraulich),
+        "freigegeben": sum(d.freigegeben_von is not None for d in dok),
+        "bestaetigt_ohne_freigabe": sum(d.stufe is not None and d.freigegeben_von is None for d in dok),
+        "mit_pruefdatum": sum(d.pruefdatum is not None for d in dok),
+        "pruefung_faellig": sum(d.pruefdatum is not None and d.pruefdatum < heute for d in dok),
         "duplikatgruppen": len(bericht.duplikate),
         "dateien_in_duplikaten": sum(len(g.pfade) for g in bericht.duplikate),
         "ueberzaehlige_bytes": sum(g.ueberzaehlig for g in bericht.duplikate),
@@ -212,6 +248,14 @@ def zeit_text(zeit: float | None) -> str:
     return datetime.fromtimestamp(zeit).astimezone().strftime("%d.%m.%Y %H:%M")
 
 
+def datum_text(tag: str | None) -> str:
+    """JJJJ-MM-TT als TT.MM.JJJJ."""
+    if not tag:
+        return ""
+    jahr, monat, tag_ = tag.split("-")
+    return f"{tag_}.{monat}.{jahr}"
+
+
 def groesse_text(n: int) -> str:
     if n >= 1 << 20:
         return f"{n / (1 << 20):.1f} MB".replace(".", ",")
@@ -225,14 +269,17 @@ def personendaten_text(d: Dokumentzeile) -> str:
 def _dokument_zellen(bericht: Bericht, d: Dokumentzeile) -> list[str]:
     s = bericht.schema
     return [d.pfad, s.name(d.vorschlag), "; ".join(d.gruende), s.name(d.stufe), STATUS[d.status],
-            d.bestaetigt_von or "", zeit_text(d.bestaetigt_am), d.abweichung or "",
+            d.bestaetigt_von or "", zeit_text(d.bestaetigt_am),
+            d.freigegeben_von or "", zeit_text(d.freigegeben_am), datum_text(d.pruefdatum),
+            d.herkunft or "", d.abweichung or "",
             s.name(d.kennzeichnung), personendaten_text(d),
             str(d.duplikat) if d.duplikat else "", str(d.seiten), groesse_text(d.groesse),
             zeit_text(d.geaendert), d.fehler or ""]
 
 
-DOKUMENT_KOPF = ["Pfad", "Vorschlag", "Begründung", "Geltende Stufe", "Status", "Bestätigt von",
-                 "Bestätigt am", "Hinweis", "Kennzeichnung im Dokument", "Personenbezogene Daten",
+DOKUMENT_KOPF = ["Pfad", "Vorschlag", "Begründung", "Vertraulichkeit (geltende Stufe)", "Status",
+                 "Bestätigt von", "Bestätigt am", "Freigegeben von", "Freigegeben am", "Prüfdatum",
+                 "Eingelesen aus", "Hinweis", "Kennzeichnung im Dokument", "Personenbezogene Daten",
                  "Duplikatgruppe", "Seiten", "Größe", "Geändert", "Fehler beim Einlesen"]
 
 
@@ -262,6 +309,10 @@ def _abschnitte(bericht: Bericht) -> list[dict]:
         ["Stufe von einem Menschen bestätigt", k["bestaetigt"]],
         ["Stufe über den Ordner bestätigt", k["geerbt"]],
         ["Noch offen (nur Vorschlag)", k["offen"]],
+        ["Freigegeben", k["freigegeben"]],
+        ["Stufe bestätigt, aber nicht freigegeben", k["bestaetigt_ohne_freigabe"]],
+        ["Mit Prüfdatum", k["mit_pruefdatum"]],
+        ["Prüfung fällig", k["pruefung_faellig"]],
         ["Hinweise zu prüfen (Abweichungen)", k["abweichungen"]],
         ["Dokumente mit erkannten personenbezogenen Daten", k["mit_personendaten"]],
         ["davon mit Hinweis auf besondere Kategorien (Art. 9 DSGVO)", k["besondere_kategorien"]],
@@ -279,11 +330,13 @@ def _abschnitte(bericht: Bericht) -> list[dict]:
         "absaetze": ["Der Vorschlag für einen Ordner ist die höchste Stufe, die für ein Dokument "
                      "darin vorgeschlagen wird. Die Verteilung zeigt, wie viele Dokumente das betrifft."],
         "kopf": ["Ordner", "Dokumente", "Vorschlag", "Verteilung der Vorschläge", "Bestätigte Stufe",
-                 "Status", "Bestätigt von", "Bestätigt am", "Mit personenbezogenen Daten", "Offen", "Hinweise"],
+                 "Status", "Bestätigt von", "Bestätigt am", "Freigegeben von", "Freigegeben am", "Prüfdatum",
+                 "Mit personenbezogenen Daten", "Offen", "Hinweise"],
         "zeilen": [[o.pfad, o.dokumente, s.name(o.vorschlag),
                     ", ".join(f"{s.name(st.kennung)}: {o.je_stufe[st.kennung]}"
                               for st in s.stufen if st.kennung in o.je_stufe),
                     s.name(o.stufe), STATUS[o.status], o.bestaetigt_von or "", zeit_text(o.bestaetigt_am),
+                    o.freigegeben_von or "", zeit_text(o.freigegeben_am), datum_text(o.pruefdatum),
                     o.mit_personendaten, o.offen, o.abweichungen] for o in bericht.ordner],
     })
     abweichend = [d for d in bericht.dokumente if d.abweichung]
@@ -314,10 +367,21 @@ def _abschnitte(bericht: Bericht) -> list[dict]:
                   "zeilen": [_dokument_zellen(bericht, d) for d in bericht.dokumente]})
     teile.append({
         "titel": "Verlauf der Einstufungen", "leer": "Noch keine Einstufung durch einen Menschen.",
-        "kopf": ["Zeit", "Wer", "Ziel", "Pfad", "Stufe", "Vorschlag damals", "Anmerkung"],
+        "kopf": ["Zeit", "Wer", "Ziel", "Pfad", "Stufe", "Vorschlag damals", "Eingelesen aus", "Anmerkung"],
         "zeilen": [[zeit_text(e.am), e.von, "Ordner" if e.ziel == "ordner" else "Datei", e.pfad,
-                    s.name(e.stufe) if e.stufe else "(zurückgenommen)", s.name(e.vorschlag), e.anmerkung]
+                    s.name(e.stufe) if e.stufe else "(zurückgenommen)", s.name(e.vorschlag),
+                    "" if e.herkunft == "docnode" else e.herkunft, e.anmerkung]
                    for e in bericht.verlauf],
+        "hoechstens": VERLAUF_MAX,
+    })
+    teile.append({
+        "titel": "Verlauf von Freigabe und Prüfdatum", "leer": "Noch keine Freigabe und kein Prüfdatum.",
+        "kopf": ["Zeit", "Eingetragen von", "Ziel", "Pfad", "Freigegeben von", "Freigegeben am",
+                 "Prüfdatum", "Eingelesen aus", "Anmerkung"],
+        "zeilen": [[zeit_text(l.am), l.von, "Ordner" if l.ziel == "ordner" else "Datei", l.pfad,
+                    l.freigegeben_von or "(keine Freigabe)", zeit_text(l.freigegeben_am),
+                    datum_text(l.pruefdatum), "" if l.herkunft == "docnode" else l.herkunft, l.anmerkung]
+                   for l in bericht.lenkungsverlauf],
         "hoechstens": VERLAUF_MAX,
     })
     return teile
@@ -423,7 +487,8 @@ def als_xlsx(bericht: Bericht) -> bytes:
              "Hinweise zu prüfen": "Hinweise", "Personenbezogene Daten nach Art": "Daten nach Art",
              "Dokumente mit personenbezogenen Daten": "Personenbezogene Daten",
              "Duplikate": "Duplikate", "Inventar der Dokumente": "Dokumente",
-             "Verlauf der Einstufungen": "Verlauf"}
+             "Verlauf der Einstufungen": "Verlauf",
+             "Verlauf von Freigabe und Prüfdatum": "Verlauf Freigabe"}
     for teil in _abschnitte(bericht):
         blatt = mappe.create_sheet(namen[teil["titel"]])
         blatt.append(teil["kopf"])

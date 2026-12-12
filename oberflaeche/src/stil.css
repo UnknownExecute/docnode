@@ -1327,3 +1327,155 @@ a.knopf:hover {
     flex-wrap: wrap;
   }
 }
+
+/* Freigabe und Prüfdatum */
+.lenkung {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.dokument-aktionen .lenkung {
+  margin-top: 0.4rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--linie);
+}
+
+.tabelle .lenkung {
+  align-items: flex-start;
+  width: 10.5rem;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.tabelle .lenkung > span {
+  font-size: 0.92rem;
+}
+
+.tabelle .lenkung button,
+.tabelle .lenkung input[type="date"] {
+  padding: 0.15rem 0.45rem;
+  white-space: nowrap;
+}
+
+.tabelle .lenkung input[type="date"] {
+  width: 100%;
+}
+
+.lenkung input[type="date"] {
+  padding: 0.15rem 0.45rem;
+}
+
+.lenkung input[type="date"] {
+  font: inherit;
+  color: var(--text);
+  background: var(--flaeche);
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  padding: 0.25rem 0.4rem;
+}
+
+.kennzeichen.faellig {
+  margin-left: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--warnung);
+  border-color: var(--warnung);
+}
+
+.verlauf-titel {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+/* --- Firmenbetrieb: Anmeldung und Konto ------------------------------------ */
+.anmeldung {
+  margin: 12vh auto 0;
+  max-width: 22rem;
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  background: var(--flaeche);
+  border: 1px solid var(--linie);
+  border-radius: var(--rund);
+}
+
+.anmeldung h1 {
+  font-size: 1.4rem;
+  font-weight: 650;
+  margin: 0;
+}
+
+.anmeldung p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.anmeldung label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+  color: var(--text-2);
+}
+
+.anmeldung input {
+  font: inherit;
+  color: var(--text);
+  background: var(--grund);
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+}
+
+.anmeldung p.anmeldung-fehler {
+  color: var(--gefahr);
+}
+
+.konto {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.konto-name {
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+
+.ansichtwahl[hidden] {
+  display: none;
+}
+
+/* --- Firmenbetrieb: Verwaltung ---------------------------------------------- */
+.verwaltung .warnhinweis {
+  color: var(--warnung);
+}
+
+.verwaltung ul.meldung {
+  padding-left: 1.6rem;
+}
+
+.protokoll-filter {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.protokoll-filter label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+
+.protokoll-filter input {
+  font: inherit;
+  color: var(--text);
+  background: var(--grund);
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}

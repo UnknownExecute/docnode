@@ -27,7 +27,10 @@ werden nur Dateien mit vorhandenem Text durchsucht. Ohne Modell geht `--einbette
 In der Oberfläche unter „Bericht“, oder auf der Kommandozeile mit `docnode bericht`: Vorschlag
 einer Stufe je Dokument und Ordner (Stufen frei benennbar), erkannte personenbezogene Daten,
 Duplikate, Export als HTML, XLSX, CSV oder Markdown. Die Software schlägt nur vor. Gültig ist,
-was ein Mensch bestätigt, und jede Bestätigung steht mit Name und Zeit im Bericht. Aufbau und
+was ein Mensch bestätigt, und jede Bestätigung steht mit Name und Zeit im Bericht. Je Dokument
+führt docnode Vertraulichkeit (die bestätigte Stufe), Freigabe und Prüfdatum. Wer diese Angaben
+schon in einem anderen Programm führt, liest sie mit `docnode lenkung-import liste.csv --quelle NAME`
+aus einer CSV-Datei ein. Aufbau und
 Grenzen in `docs/architektur.md` (Phase 2), Messung in `docs/messung_synthetisch_bericht.md`.
 
 ## Aus Claude heraus suchen

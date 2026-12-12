@@ -2,8 +2,9 @@
 // unter jeder Adresse läuft, unter der der Dienst sie ausliefert.
 
 import type {
+  Ich, Protokolleintrag, Rechteverwaltung,
   Dateifehler, Dokumentfilter, Dokumentliste, Duplikatgruppe, Klassifizierung,
-  KlassifizierungNeu, Modus, Quellordner, Stand, Suchantwort, Ueberblick, Verlaufseintrag,
+  KlassifizierungNeu, Lenkungsaenderung, Lenkungseintrag, Modus, Quellordner, Stand, Suchantwort, Ueberblick, Verlaufseintrag,
   Verzeichnisse, Vorschaudaten,
 } from "./typen";
 
@@ -14,6 +15,8 @@ export class Dienstfehler extends Error {
     this.status = status;
   }
 }
+
+export const ABGEMELDET = "docnode-abgemeldet";
 
 async function rufe<T>(pfad: string, optionen?: RequestInit): Promise<T> {
   let antwort: Response;
@@ -29,6 +32,10 @@ async function rufe<T>(pfad: string, optionen?: RequestInit): Promise<T> {
       if (daten && typeof daten.fehler === "string") meldung = daten.fehler;
     } catch {
       // Antwort ohne JSON: allgemeine Meldung behalten
+    }
+    if (antwort.status === 401 && pfad !== "api/anmeldung") {
+      // Sitzung abgelaufen oder beendet: Die Oberfläche zeigt wieder die Anmeldung.
+      window.dispatchEvent(new Event(ABGEMELDET));
     }
     throw new Dienstfehler(meldung, antwort.status);
   }
@@ -126,8 +133,33 @@ export function stufeEin(ziel: "datei" | "ordner", pfade: string[], stufe: strin
 export const holeVerlauf = (signal?: AbortSignal) =>
   rufe<Verlaufseintrag[]>("api/einstufung/verlauf", { signal });
 
+/** Trägt Freigabe und Prüfdatum für Dateien oder Ordner ein. */
+export const lenke = (ziel: "datei" | "ordner", pfade: string[], aenderung: Lenkungsaenderung) =>
+  rufe<{ geschrieben: number }>("api/lenkung", schreibend("POST", { ziel, pfade, ...aenderung, anmerkung: "" }));
+
+export const holeLenkungsverlauf = (pfad?: string | null, signal?: AbortSignal) =>
+  rufe<Lenkungseintrag[]>(mitAngaben("api/lenkung/verlauf", { pfad }), { signal });
+
 export const EXPORTFORMATE = ["html", "xlsx", "csv", "md"] as const;
 export type Exportformat = (typeof EXPORTFORMATE)[number];
 
 export const exportAdresse = (format: Exportformat, ordner?: string | null) =>
   mitAngaben("api/bericht/export", { format, ordner });
+
+// --- Firmenbetrieb: Anmeldung -------------------------------------------------
+export const holeIch = (signal?: AbortSignal) => rufe<Ich>("api/ich", { signal });
+
+export const meldeAn = (name: string, kennwort: string) =>
+  rufe<{ name: string; verwalter: boolean }>("api/anmeldung", schreibend("POST", { name, kennwort }));
+
+export const meldeAb = () => rufe<void>("api/abmeldung", schreibend("POST"));
+
+// --- Firmenbetrieb: Verwaltung ------------------------------------------------
+export const holeRechteverwaltung = (signal?: AbortSignal) =>
+  rufe<Rechteverwaltung>("api/verwaltung/rechte", { signal });
+
+export const starteRechteabgleich = () =>
+  rufe<{ gestartet: boolean }>("api/verwaltung/rechteabgleich", schreibend("POST", {}));
+
+export const holeProtokoll = (benutzer?: string | null, signal?: AbortSignal) =>
+  rufe<{ eintraege: Protokolleintrag[] }>(mitAngaben("api/verwaltung/protokoll", { benutzer }), { signal });

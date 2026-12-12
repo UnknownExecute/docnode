@@ -1,0 +1,35 @@
+# docnode im Firmenbetrieb. Anleitung: docs/docker.md
+# Start aus diesem Ordner: docker compose up -d
+services:
+  docnode:
+    build:
+      context: ..
+      dockerfile: paket/Dockerfile
+    image: docnode:0.1.0
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    volumes:
+      # Die eingehängte Freigabe, nur lesend. Der Ordnername im Container ist die Kennung im Index.
+      - /mnt/daten:/daten:ro
+      # docnode.toml, Zertifikat, Schlüssel und Kennwortdatei
+      - ./einstellungen:/einstellungen:ro
+      - docnode-index:/index
+      - docnode-modelle:/modelle
+    # Der Container selbst ändert nichts an sich: Dateisystem nur lesbar, keine Sonderrechte.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python3", "-m", "docnode.lebenszeichen", "/einstellungen/docnode.toml"]
+      interval: 1m
+      timeout: 10s
+      start_period: 2m
+
+volumes:
+  docnode-index:
+  docnode-modelle:

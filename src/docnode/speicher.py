@@ -25,6 +25,7 @@ from .typen import (
     Einstufung,
     IndexAbschnitt,
     Inventareintrag,
+    Lenkung,
     Personenfund,
     Rechtestand,
     Verzeichniskonto,
@@ -70,6 +71,17 @@ CREATE TABLE IF NOT EXISTS einstufungen (
     sha256 TEXT, vorschlag TEXT, anmerkung TEXT
 );
 CREATE INDEX IF NOT EXISTS einstufungen_ziel ON einstufungen(ziel, pfad, id);
+-- Lenkung: Freigabe und Prüfdatum je Datei oder Ordner. Ebenfalls nur angefügt.
+-- `herkunft` ist 'docnode' oder der Name der Quelle, aus der eingelesen wurde.
+CREATE TABLE IF NOT EXISTS lenkung (
+    id INTEGER PRIMARY KEY,
+    ziel TEXT NOT NULL, pfad TEXT NOT NULL,
+    freigegeben_von TEXT, freigegeben_am REAL,
+    pruefdatum TEXT,             -- JJJJ-MM-TT
+    von TEXT NOT NULL, am REAL NOT NULL,
+    sha256 TEXT, herkunft TEXT NOT NULL DEFAULT 'docnode', anmerkung TEXT
+);
+CREATE INDEX IF NOT EXISTS lenkung_ziel ON lenkung(ziel, pfad, id);
 -- Windows-Rechte (Phase 3). Viele Dateien teilen sich dieselbe Beschreibung, sie steht
 -- deshalb nur einmal da. `rel_pfad` ist ein Indexpfad, bei Ordnern mit '/' am Ende.
 CREATE TABLE IF NOT EXISTS rechte_beschreibungen (
@@ -79,6 +91,12 @@ CREATE TABLE IF NOT EXISTS pfad_rechte (
     rel_pfad TEXT PRIMARY KEY,
     beschreibung_id INTEGER NOT NULL REFERENCES rechte_beschreibungen(id),
     gelesen REAL NOT NULL
+);
+-- Zwischenablage eines laufenden Rechteabgleichs. Erst wenn eine Freigabe vollständig
+-- gelesen ist, ersetzt ihr Inhalt die Zeilen in pfad_rechte.
+CREATE TABLE IF NOT EXISTS pfad_rechte_neu (
+    lauf REAL NOT NULL, rel_pfad TEXT NOT NULL, sha256 TEXT NOT NULL, daten BLOB NOT NULL,
+    PRIMARY KEY (lauf, rel_pfad)
 );
 CREATE TABLE IF NOT EXISTS freigabe_rechte (
     kennung TEXT PRIMARY KEY, daten BLOB NOT NULL, gelesen REAL NOT NULL
@@ -137,6 +155,8 @@ class Speicher:
         # Ältere Indexdateien kennen die Spalte noch nicht.
         if "ocr_quelle" not in {z[1] for z in self.db.execute("PRAGMA table_info(dateien)")}:
             self.db.execute("ALTER TABLE dateien ADD COLUMN ocr_quelle TEXT")
+        if "herkunft" not in {z[1] for z in self.db.execute("PRAGMA table_info(einstufungen)")}:
+            self.db.execute("ALTER TABLE einstufungen ADD COLUMN herkunft TEXT NOT NULL DEFAULT 'docnode'")
 
         vorhanden = self.meta("einbetter")
         if einbetter_name is not None:
@@ -519,16 +539,16 @@ class Speicher:
             raise ValueError(f"Unbekanntes Ziel: {einstufung.ziel}")
         with self.db:
             self.db.execute(
-                "INSERT INTO einstufungen(ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO einstufungen(ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung,"
+                " herkunft) VALUES (?,?,?,?,?,?,?,?,?)",
                 (einstufung.ziel, einstufung.pfad, einstufung.stufe, einstufung.von, einstufung.am,
-                 einstufung.sha256, einstufung.vorschlag, einstufung.anmerkung))
+                 einstufung.sha256, einstufung.vorschlag, einstufung.anmerkung, einstufung.herkunft))
 
-    _EINSTUFUNG_SPALTEN = "ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung"
+    _EINSTUFUNG_SPALTEN = "ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung, herkunft"
 
     def einstufungen(self) -> list[Einstufung]:
         """Die gültigen Einstufungen: je Ziel die letzte Zeile, ohne zurückgenommene."""
-        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "")
+        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "", z[8] or "docnode")
                 for z in self.db.execute(
                     f"SELECT {self._EINSTUFUNG_SPALTEN} FROM einstufungen WHERE id IN "
                     "(SELECT MAX(id) FROM einstufungen GROUP BY ziel, pfad) AND stufe IS NOT NULL "
@@ -542,8 +562,43 @@ class Speicher:
             sql += " WHERE pfad = ?"
             werte.append(pfad)
         werte.append(hoechstens)
-        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "")
+        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "", z[8] or "docnode")
                 for z in self.db.execute(sql + " ORDER BY id DESC LIMIT ?", werte)]
+
+    # --- Lenkung: Freigabe und Prüfdatum ----------------------------------------
+    _LENKUNG_SPALTEN = ("ziel, pfad, freigegeben_von, freigegeben_am, pruefdatum, von, am, sha256,"
+                        " herkunft, anmerkung")
+
+    @staticmethod
+    def _lenkung(z) -> Lenkung:
+        return Lenkung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7], z[8] or "docnode", z[9] or "")
+
+    def schreibe_lenkung(self, lenkung: Lenkung) -> None:
+        """Fügt eine Angabe an. Frühere Zeilen bleiben als Verlauf stehen."""
+        if lenkung.ziel not in ("datei", "ordner"):
+            raise ValueError(f"Unbekanntes Ziel: {lenkung.ziel}")
+        with self.db:
+            self.db.execute(
+                f"INSERT INTO lenkung({self._LENKUNG_SPALTEN}) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (lenkung.ziel, lenkung.pfad, lenkung.freigegeben_von, lenkung.freigegeben_am,
+                 lenkung.pruefdatum, lenkung.von, lenkung.am, lenkung.sha256, lenkung.herkunft,
+                 lenkung.anmerkung))
+
+    def lenkungen(self) -> list[Lenkung]:
+        """Die gültigen Angaben: je Ziel die letzte Zeile, ohne leere."""
+        return [self._lenkung(z) for z in self.db.execute(
+            f"SELECT {self._LENKUNG_SPALTEN} FROM lenkung WHERE id IN "
+            "(SELECT MAX(id) FROM lenkung GROUP BY ziel, pfad) "
+            "AND (freigegeben_von IS NOT NULL OR pruefdatum IS NOT NULL) ORDER BY pfad")]
+
+    def lenkungsverlauf(self, pfad: str | None = None, hoechstens: int = 1000) -> list[Lenkung]:
+        sql = f"SELECT {self._LENKUNG_SPALTEN} FROM lenkung"
+        werte: list = []
+        if pfad is not None:
+            sql += " WHERE pfad = ?"
+            werte.append(pfad)
+        werte.append(hoechstens)
+        return [self._lenkung(z) for z in self.db.execute(sql + " ORDER BY id DESC LIMIT ?", werte)]
 
     # --- Windows-Rechte (Phase 3) ---------------------------------------------
     def setze_pfadrechte(self, praefix: str, rechte: dict[str, bytes], gelesen: float) -> dict:
@@ -578,6 +633,99 @@ class Speicher:
                             "(SELECT beschreibung_id FROM pfad_rechte)")
         return {"pfade": len(rechte), "geaendert": geaendert, "entfernt": len(weg),
                 "verschiedene": len(ids)}
+
+    # Großer Abgleich in Stufen: merken (in Stapeln), dann je Freigabe in einem Zug übernehmen.
+    def beginne_rechteabgleich(self, lauf: float) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM pfad_rechte_neu")  # Reste abgebrochener Läufe
+
+    def merke_pfadrechte(self, lauf: float, rechte: dict[str, bytes]) -> None:
+        with self.db:
+            self.db.executemany(
+                "INSERT OR REPLACE INTO pfad_rechte_neu(lauf, rel_pfad, sha256, daten) VALUES (?, ?, ?, ?)",
+                [(lauf, pfad, hashlib.sha256(daten).hexdigest(), daten) for pfad, daten in rechte.items()])
+
+    def uebernimm_pfadrechte(self, praefix: str, lauf: float) -> dict:
+        """Ersetzt die Rechte aller Pfade unter `praefix` durch die gemerkten dieses Laufs,
+        in einer Transaktion. Liefert Zahlen wie `setze_pfadrechte`."""
+        bereich = "substr(rel_pfad, 1, ?) = ?"
+        wo = (len(praefix), praefix)
+        with self.db:
+            pfade, verschiedene = self.db.execute(
+                f"SELECT COUNT(*), COUNT(DISTINCT sha256) FROM pfad_rechte_neu WHERE lauf = ? AND {bereich}",
+                (lauf, *wo)).fetchone()
+            geaendert = self.db.execute(
+                f"SELECT COUNT(*) FROM pfad_rechte_neu n WHERE n.lauf = ? AND {bereich} AND NOT EXISTS ("
+                "SELECT 1 FROM pfad_rechte p JOIN rechte_beschreibungen b ON b.id = p.beschreibung_id "
+                "WHERE p.rel_pfad = n.rel_pfad AND b.sha256 = n.sha256)", (lauf, *wo)).fetchone()[0]
+            entfernt = self.db.execute(
+                f"SELECT COUNT(*) FROM pfad_rechte WHERE {bereich} AND rel_pfad NOT IN ("
+                "SELECT rel_pfad FROM pfad_rechte_neu WHERE lauf = ?)", (*wo, lauf)).fetchone()[0]
+            self.db.execute(
+                "INSERT OR IGNORE INTO rechte_beschreibungen(sha256, daten) "
+                f"SELECT sha256, daten FROM pfad_rechte_neu WHERE lauf = ? AND {bereich} GROUP BY sha256",
+                (lauf, *wo))
+            self.db.execute(f"DELETE FROM pfad_rechte WHERE {bereich}", wo)
+            self.db.execute(
+                "INSERT INTO pfad_rechte(rel_pfad, beschreibung_id, gelesen) "
+                "SELECT n.rel_pfad, b.id, ? FROM pfad_rechte_neu n JOIN rechte_beschreibungen b "
+                f"ON b.sha256 = n.sha256 WHERE n.lauf = ? AND substr(n.rel_pfad, 1, ?) = ?",
+                (lauf, lauf, *wo))
+            self.db.execute(f"DELETE FROM pfad_rechte_neu WHERE lauf = ? AND {bereich}", (lauf, *wo))
+            self.db.execute("DELETE FROM rechte_beschreibungen WHERE id NOT IN "
+                            "(SELECT beschreibung_id FROM pfad_rechte)")
+        return {"pfade": pfade, "geaendert": geaendert, "entfernt": entfernt,
+                "verschiedene": verschiedene}
+
+    def verwirf_rechteabgleich(self, lauf: float) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM pfad_rechte_neu WHERE lauf = ?", (lauf,))
+
+    def sperre_andere_verzeichniskonten(self, namen: list[str], gelesen: float) -> int:
+        """Konten, die das Verzeichnis nicht mehr kennt, gelten als gesperrt. Liefert ihre Zahl."""
+        behalten = {n.lower() for n in namen}
+        weg = [z[0] for z in self.db.execute("SELECT name FROM verzeichnis_konten WHERE aktiv = 1")
+               if z[0] not in behalten]
+        with self.db:
+            self.db.executemany("UPDATE verzeichnis_konten SET aktiv = 0, gelesen = ? WHERE name = ?",
+                                [(gelesen, n) for n in weg])
+        return len(weg)
+
+    def rechteuebersicht(self) -> dict:
+        """Zahlen zum gespeicherten Stand der Rechte (für Meldungen)."""
+        try:
+            pfade, aeltester = self.db.execute("SELECT COUNT(*), MIN(gelesen) FROM pfad_rechte").fetchone()
+            konten = self.db.execute("SELECT COUNT(*) FROM verzeichnis_konten WHERE aktiv = 1").fetchone()[0]
+        except sqlite3.OperationalError:
+            return {"pfade": 0, "aeltester": None, "konten": 0}
+        return {"pfade": pfade, "aeltester": aeltester, "konten": konten}
+
+    def rechtestand_je_ordner(self) -> dict:
+        """Für die Verwaltung: je Quellordner (Kennung) wie viele Dateien im Index stehen, für wie
+        viele davon Rechte gespeichert sind und von wann sie stammen. Dazu die Zahl der Konten."""
+        ordner: dict[str, dict] = {}
+
+        def eintrag(kennung: str) -> dict:
+            return ordner.setdefault(kennung, {"kennung": kennung, "dateien": 0, "dateien_mit_rechten": 0,
+                                               "pfade": 0, "gelesen": None, "freigaberechte": False})
+        try:
+            for kennung, dateien, mit in self.db.execute(
+                    "SELECT substr(d.rel_pfad, 1, instr(d.rel_pfad, '/') - 1), COUNT(*), COUNT(p.rel_pfad) "
+                    "FROM dateien d LEFT JOIN pfad_rechte p ON p.rel_pfad = d.rel_pfad "
+                    "WHERE instr(d.rel_pfad, '/') > 0 GROUP BY 1"):
+                eintrag(kennung).update(dateien=dateien, dateien_mit_rechten=mit)
+            for kennung, pfade, gelesen in self.db.execute(
+                    "SELECT CASE WHEN instr(rel_pfad, '/') > 0 THEN substr(rel_pfad, 1, instr(rel_pfad, '/') - 1) "
+                    "ELSE rel_pfad END, COUNT(*), MIN(gelesen) FROM pfad_rechte GROUP BY 1"):
+                eintrag(kennung).update(pfade=pfade, gelesen=gelesen)
+            for (kennung,) in self.db.execute("SELECT kennung FROM freigabe_rechte"):
+                eintrag(kennung)["freigaberechte"] = True
+            aktiv, gesperrt = self.db.execute(
+                "SELECT COALESCE(SUM(aktiv = 1), 0), COALESCE(SUM(aktiv = 0), 0) FROM verzeichnis_konten").fetchone()
+        except sqlite3.OperationalError:  # älterer Index ohne Rechtetabellen
+            return {"ordner": [], "konten": {"aktiv": 0, "gesperrt": 0}}
+        return {"ordner": sorted(ordner.values(), key=lambda o: o["kennung"]),
+                "konten": {"aktiv": aktiv, "gesperrt": gesperrt}}
 
     def pfadrechte(self, rel_pfade: list[str]) -> dict[str, Rechtestand]:
         """Gespeicherte Rechte je Indexpfad. Pfade ohne Eintrag fehlen im Ergebnis."""
