@@ -1,0 +1,49 @@
+# docnode
+
+Lokale Dokumentensuche für KMU. Stand: Phase 0 (Machbarkeitstest, keine Oberfläche).
+Umfang und Aufbau stehen in `docs/architektur.md`.
+
+## Feste Regeln
+
+1. **Quellordner werden nur gelesen, nie verändert.** Dateien nur im Modus `rb` öffnen.
+   Index, Modelle und OCR-Zwischendateien liegen außerhalb des Quellordners
+   (`pipeline.pruefe_trennung` erzwingt das).
+2. **Kein Netzwerkzugriff zur Laufzeit.** Die einzige Ausnahme ist `docnode modell-laden`
+   (`einbettung.lade_modell`). Alle anderen Befehle rufen zuerst `netzsperre.sperren()` auf.
+   Keine Telemetrie, keine Cloud-Dienste.
+3. **Python, jede Stufe als eigenes Modul mit Tests.** Neue Funktion heißt neuer Test.
+4. **Die Module reden nur über die Typen in `src/docnode/typen.py` miteinander.**
+   SQL steht ausschließlich in `speicher.py`.
+5. **Sprache:** Bezeichner, Kommentare, Ausgaben und Dokumentation auf Deutsch.
+6. **Der Testsatz ist die Messlatte.** Nach jeder Änderung an Text, OCR, Abschnitten oder
+   Suche die Auswertung laufen lassen und die Trefferquote mit `docs/messung_*.md` vergleichen.
+   Zahlen aus dem synthetischen Korpus immer als solche kennzeichnen.
+
+## Befehle
+
+```bash
+uv venv --python 3.12 .venv && . .venv/bin/activate
+uv pip install -e ".[dev]"            # ohne Modell
+uv pip install -e ".[dev,modell]"     # mit BGE-M3 (zieht PyTorch nach)
+# Systempakete: tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng ghostscript
+
+pytest -q                             # alle Tests (OCR-Tests überspringen sich ohne Tesseract)
+
+docnode modell-laden                  # einmalig, braucht huggingface.co
+docnode indexieren korpus             # Standard: --db index/docnode.db --einbetter bge-m3
+docnode suchen "Kündigungsfrist Lagerhalle"
+docnode auswerten --fragen fragen.csv --bericht docs/messung.md
+
+# Synthetischer Korpus (liegt fertig unter testdaten/)
+python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
+docnode indexieren testdaten/korpus --db index/synth.db
+docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db
+```
+
+## Hinweise
+
+- `--einbetter keiner` baut nur den Volltextindex, `--einbetter hash` ist ein Ersatz ohne
+  Modell für Tests. Beide sagen nichts über die Bedeutungssuche.
+- Ein Index merkt sich seinen Einbetter. Für einen anderen Einbetter eine neue Indexdatei nehmen.
+- Tesseract-Prozesse laufen mit `OMP_THREAD_LIMIT=1`, sonst blockieren sie sich gegenseitig.
+- Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docnode"
+version = "0.0.1"
+description = "Lokale Dokumentensuche für KMU - Phase 0 (Machbarkeitstest)"
+requires-python = ">=3.11"
+dependencies = [
+    "pypdf>=5",
+    "python-docx>=1.1",
+    "openpyxl>=3.1",
+    "python-pptx>=1.0",
+    "sqlite-vec>=0.1.6",
+    "numpy>=1.26",
+    "ocrmypdf>=16",
+]
+
+[project.optional-dependencies]
+# Einbettungsmodell BGE-M3 (groß, zieht PyTorch nach)
+modell = ["sentence-transformers>=3", "huggingface_hub>=0.25"]
+# Tests und Erzeugung des synthetischen Korpus
+dev = ["pytest>=8", "reportlab>=4", "pillow>=10", "img2pdf>=0.5"]
+
+[project.scripts]
+docnode = "docnode.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "ocr: braucht tesseract und ocrmypdf",
+    "modell: braucht das lokal abgelegte Modell BGE-M3",
+]

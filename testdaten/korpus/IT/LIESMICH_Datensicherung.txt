@@ -1,0 +1,30 @@
+DATENSICHERUNG LINDMOSER HAUSTECHNIK
+====================================
+Stand: 12.02.2024, eingerichtet von Stögmüller IT (Clemens, 0664 555 77 40)
+
+1) WAS WIRD GESICHERT
+   - Server SRV01: Laufwerk F: (Firmendaten, Projekte, Scans), Datenbank der Branchensoftware
+   - Postfächer (liegen in der Cloud, werden zusätzlich täglich abgezogen)
+   - NICHT gesichert: lokale Desktops und Downloads auf den PCs! Nichts Wichtiges lokal speichern.
+
+2) WIE OFT
+   - Täglich 22:30 Uhr: Sicherung auf das NAS im Serverschrank (30 Tage Aufbewahrung)
+   - Täglich 02:00 Uhr: verschlüsselte Kopie ins Rechenzentrum (90 Tage)
+   - Jeden Freitag: zusätzlich auf eine der beiden USB-Platten (beschriftet A und B)
+
+3) PLATTENWECHSEL (Aufgabe Büro, derzeit Sabine, Vertretung Nadine)
+   - Jeden Montag in der Früh die Platte am Server abstecken (erst "Auswerfen" am Bildschirm!)
+   - Die andere Platte anstecken
+   - Die abgesteckte Platte kommt NICHT in den Schreibtisch, sondern Sabine nimmt sie mit
+     und verwahrt sie zu Hause im Schließfach. Es ist also immer eine Platte außer Haus.
+   - Wechsel in der Liste an der Schranktür eintragen
+
+4) KONTROLLE
+   - Jeden Morgen kommt ein Mail "Sicherung OK" oder "Sicherung FEHLER" an office@
+   - Bei FEHLER oder wenn kein Mail kommt: Clemens anrufen, nicht selber herumprobieren
+   - Einmal im Quartal macht Clemens eine Probe-Rücksicherung und schickt ein Protokoll
+
+5) WENN DER SERVER AUSFÄLLT
+   - Ruhe bewahren, nichts aus- und einschalten
+   - Clemens anrufen (Reaktion laut Vertrag binnen 2 Arbeitsstunden)
+   - Notbetrieb: Angebote und Rechnungen können am Notebook von Petra offline geschrieben werden

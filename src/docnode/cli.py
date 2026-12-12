@@ -1,0 +1,136 @@
+"""Kommandozeile: docnode modell-laden | indexieren | suchen | auswerten."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from . import netzsperre
+from .einbettung import STANDARD_MODELLPFAD, erzeuge_einbetter
+
+STANDARD_DB = "index/docnode.db"
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="docnode", description="Lokale Dokumentensuche, Phase 0")
+    befehle = p.add_subparsers(dest="befehl", required=True)
+
+    m = befehle.add_parser("modell-laden", help="BGE-M3 einmalig lokal ablegen (einziger Netzwerkzugriff)")
+    m.add_argument("--ziel", default=str(STANDARD_MODELLPFAD))
+
+    i = befehle.add_parser("indexieren", help="Ordner einlesen und Index aufbauen")
+    i.add_argument("ordner", nargs="?", default="korpus")
+    i.add_argument("--db", default=STANDARD_DB)
+    i.add_argument("--einbetter", choices=["bge-m3", "hash", "keiner"], default="bge-m3")
+    i.add_argument("--modell", default=str(STANDARD_MODELLPFAD))
+    i.add_argument("--ohne-ocr", action="store_true")
+    i.add_argument("--ocr-jobs", type=int, default=None, help="Prozessorkerne für OCR (Standard: alle)")
+    i.add_argument("--leise", action="store_true")
+
+    s = befehle.add_parser("suchen", help="Im Index suchen")
+    s.add_argument("frage")
+    s.add_argument("--db", default=STANDARD_DB)
+    s.add_argument("-k", type=int, default=10)
+    s.add_argument("--modus", choices=["hybrid", "volltext", "vektor"], default="hybrid")
+
+    a = befehle.add_parser("auswerten", help="fragen.csv auswerten: Trefferquote und Durchsatz")
+    a.add_argument("--fragen", default="fragen.csv")
+    a.add_argument("--db", default=STANDARD_DB)
+    a.add_argument("--bericht", default=None, help="Bericht zusätzlich als Markdown-Datei speichern")
+    a.add_argument("--ziel", type=float, default=0.8, help="Zielwert Top 5 (Standard 0.8)")
+    return p
+
+
+def _einbetter_zum_index(speicher):
+    name = speicher.einbetter_name
+    if name == "keiner":
+        return None
+    modellpfad = speicher.meta("modellpfad")
+    return erzeuge_einbetter(name, Path(modellpfad) if modellpfad else None)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+
+    if args.befehl == "modell-laden":
+        from .einbettung import lade_modell
+
+        ziel = lade_modell(Path(args.ziel))
+        print(f"Modell liegt unter {ziel}")
+        return 0
+
+    # Ab hier gilt: kein Netzwerkzugriff zur Laufzeit.
+    netzsperre.sperren()
+    from .speicher import Speicher
+
+    if args.befehl == "indexieren":
+        from .pipeline import indexiere, pruefe_trennung
+
+        pruefe_trennung(Path(args.ordner), Path(args.db))
+        einbetter = erzeuge_einbetter(args.einbetter, Path(args.modell))
+        speicher = Speicher(
+            args.db,
+            einbetter_name=args.einbetter,
+            dimension=einbetter.dimension if einbetter else 0,
+            modellpfad=str(Path(args.modell).resolve()) if args.einbetter == "bge-m3" else None,
+        )
+
+        def fortschritt(nummer, info, stand):
+            if not args.leise:
+                print(f"[{nummer}] {info.rel_pfad}: {stand}", flush=True)
+
+        b = indexiere(Path(args.ordner), speicher, einbetter,
+                      mit_ocr=not args.ohne_ocr, ocr_jobs=args.ocr_jobs, fortschritt=fortschritt)
+        print(
+            f"\n{b.dateien_gesamt} Dateien: {b.dateien_neu} verarbeitet, "
+            f"{b.dateien_unveraendert} unverändert, {b.dateien_entfernt} entfernt, "
+            f"{b.dateien_fehler} mit Fehler.\n"
+            f"{b.seiten} Seiten (davon {b.ocr_seiten} per OCR), {b.abschnitte} Abschnitte "
+            f"in {b.gesamt_sekunden:.1f} s.\n"
+            f"Seiten pro Minute: gesamt {b.seiten_pro_minute or '–'}, "
+            f"OCR {b.ocr_seiten_pro_minute or '–'}, Einbettung {b.einbett_seiten_pro_minute or '–'}."
+        )
+        if b.nicht_unterstuetzt:
+            print("Nicht unterstützte Dateien übersprungen: "
+                  + ", ".join(f"{n}x {e}" for e, n in sorted(b.nicht_unterstuetzt.items())))
+        return 0
+
+    if not Path(args.db).exists():
+        print(f"Index {args.db} nicht gefunden. Zuerst `docnode indexieren` ausführen.", file=sys.stderr)
+        return 2
+    speicher = Speicher(args.db)
+    einbetter = _einbetter_zum_index(speicher)
+
+    if args.befehl == "suchen":
+        from .suche import ausschnitt, suche_dokumente
+
+        treffer = suche_dokumente(speicher, einbetter, args.frage, k=args.k, modus=args.modus)
+        if not treffer:
+            print("Keine Treffer.")
+            return 1
+        for nummer, t in enumerate(treffer, start=1):
+            woher = ", ".join(f"{n} Rang {r}" for n, r in sorted(t.quellen.items()))
+            print(f"{nummer:2}. {t.rel_pfad}  (Seite {t.seite}; {woher})")
+            print(f"    {ausschnitt(t.text, args.frage)}")
+        return 0
+
+    if args.befehl == "auswerten":
+        from .auswertung import bericht_text, lies_fragen, werte_aus
+
+        fragen = lies_fragen(Path(args.fragen))
+        if not fragen:
+            print(f"Keine Fragen in {args.fragen}.", file=sys.stderr)
+            return 2
+        ergebnisse = werte_aus(speicher, einbetter, fragen)
+        text = bericht_text(speicher, fragen, ergebnisse, ziel_top5=args.ziel)
+        print(text)
+        if args.bericht:
+            Path(args.bericht).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.bericht).write_text(text, encoding="utf-8")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
