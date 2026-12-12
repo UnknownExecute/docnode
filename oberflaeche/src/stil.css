@@ -856,3 +856,474 @@ main.haupt {
     gap: 0.5rem;
   }
 }
+
+/* --- Bericht ------------------------------------------------------------------ */
+
+select {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  background: var(--flaeche);
+  padding: 0.3rem 0.4rem;
+  max-width: 100%;
+}
+
+.suche[hidden] {
+  display: none;
+}
+
+.kopf-luecke {
+  flex: 1;
+}
+
+.bericht {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 1rem 1.4rem 4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Die Lade der Vorschau liegt über der ganzen Seite und bleibt davon ausgenommen. */
+.bericht > :not(.lade-hintergrund) {
+  width: 100%;
+  max-width: 82rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.bericht .meldung {
+  margin-bottom: 0;
+}
+
+.bericht-kopf {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.bericht-titel {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.bericht-titel h1 {
+  font-size: 1.35rem;
+  font-weight: 650;
+}
+
+.bericht-stand,
+.angabe {
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+
+.bericht-teil {
+  background: var(--flaeche);
+  border: 1px solid var(--linie);
+  border-radius: var(--rund);
+  padding: 0.9rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  scroll-margin-top: 0.5rem;
+}
+
+.bericht-teil h2 {
+  font-size: 1.05rem;
+}
+
+.feld {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.feld select {
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.kennzahlen {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.kennzahl {
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  padding: 0.45rem 0.65rem;
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.kennzahl dt {
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.kennzahl dd {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.kennzahl.achtung dd {
+  color: var(--warnung);
+}
+
+.tabellenrahmen {
+  overflow-x: auto;
+}
+
+.tabelle {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.tabelle.schmal {
+  width: auto;
+  min-width: 22rem;
+  align-self: flex-start;
+}
+
+.tabelle caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 0.3rem;
+}
+
+.tabelle th,
+.tabelle td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--linie);
+}
+
+.tabelle thead th {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.tabelle tbody th {
+  font-weight: 400;
+}
+
+.tabelle .zahl {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabelle tr.gewaehlt {
+  background: var(--akzent-sanft);
+}
+
+.tabelle .kennzeichen {
+  margin-left: 0.5rem;
+  font-size: 0.75rem;
+}
+
+button.verweis {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--akzent);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.verweis:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+
+.tabelle button.verweis {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.tiefe-1 { margin-left: 1rem; }
+.tiefe-2 { margin-left: 2rem; }
+.tiefe-3 { margin-left: 3rem; }
+.tiefe-4 { margin-left: 4rem; }
+.tiefe-5 { margin-left: 5rem; }
+
+/* Vorschläge sehen anders aus als Bestätigtes: gestrichelt umrandet. */
+.vorschlag {
+  border: 1px dashed var(--text-2);
+  border-radius: 4px;
+  padding: 0 0.35rem;
+  white-space: nowrap;
+}
+
+.offen {
+  color: var(--warnung);
+}
+
+.exporte,
+.filter,
+.listenzeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.listenzeile {
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.87rem;
+  color: var(--text-2);
+}
+
+.listenzeile button {
+  color: var(--text);
+}
+
+a.knopf {
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--flaeche);
+}
+
+a.knopf:hover {
+  background: var(--flaeche-2);
+}
+
+.bericht a:not(.knopf) {
+  color: var(--akzent);
+}
+
+.ordnerfilter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.dokumentliste {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.dokumentliste > button {
+  align-self: flex-start;
+}
+
+.sammelfrage {
+  margin-top: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--akzent);
+  border-radius: 6px;
+  background: var(--akzent-sanft);
+}
+
+.gruppenliste,
+.dateiliste,
+.personendaten {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.gruppenliste:empty {
+  display: none;
+}
+
+.karte {
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  padding: 0.6rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  scroll-margin-top: 0.5rem;
+}
+
+.karte.dokument {
+  flex-direction: row;
+  gap: 1rem;
+}
+
+.karte.mit-hinweis {
+  border-color: var(--warnung);
+  box-shadow: inset 3px 0 0 var(--warnung);
+}
+
+.dokument-angaben {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.92rem;
+}
+
+.dokument-aktionen {
+  flex-shrink: 0;
+  width: 13rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.karten-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+}
+
+.dokument-name {
+  font-weight: 600;
+}
+
+.abweichung {
+  border: 1px solid var(--warnung);
+}
+
+.personendaten {
+  gap: 0.15rem;
+  font-size: 0.87rem;
+}
+
+.personendaten li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.personendaten li.schwer {
+  font-weight: 600;
+}
+
+.personendaten code {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.personendaten .kennzeichen {
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.dateiliste {
+  gap: 0.25rem;
+}
+
+.dateiliste li {
+  display: flex;
+  flex-direction: column;
+}
+
+.dateipfad {
+  overflow-wrap: anywhere;
+}
+
+.stufen {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.stufenliste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.stufenliste li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stufenliste input[type="text"] {
+  width: 16rem;
+  max-width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--linie);
+  border-radius: 6px;
+  background: var(--flaeche);
+}
+
+.standardwahl {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.87rem;
+  margin-right: 0.4rem;
+}
+
+.aufklapper > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.aufklapper > * + * {
+  margin-top: 0.5rem;
+}
+
+.regelliste {
+  margin: 0;
+  padding-left: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.woerter {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.lade.breit {
+  width: min(60rem, 100%);
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.lade.breit .vorschau {
+  min-height: 0;
+  border-top: 1px solid var(--linie);
+  margin: 0 -1.2rem;
+}
+
+@media (max-width: 800px) {
+  .karte.dokument {
+    flex-direction: column;
+  }
+
+  .dokument-aktionen {
+    width: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}

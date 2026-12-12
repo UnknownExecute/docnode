@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App";
-import { mockeDienst, STAND, SUCHANTWORT, VERZEICHNISSE, VORSCHAU } from "./testdaten";
+import {
+  BERICHTSANTWORTEN, mockeDienst, STAND, SUCHANTWORT, VERZEICHNISSE, VORSCHAU,
+} from "./testdaten";
 
 afterEach(cleanup);
 
@@ -79,6 +81,23 @@ describe("App", () => {
     const post = aufrufe.find((a) => a.methode === "POST")!;
     expect(post.adresse).toBe("api/ordner");
     expect(post.koerper).toEqual({ pfad: "/home/ich" });
+  });
+
+  it("wechselt zwischen Suche und Bericht", async () => {
+    mockeDienst({ "GET api/stand": STAND, ...BERICHTSANTWORTEN });
+    render(<App />);
+    // Die Suche ist der Start
+    expect(screen.getByRole("radio", { name: "Suche" }).getAttribute("aria-checked")).toBe("true");
+    expect(await screen.findByText("Suchen Sie in Ihren Dokumenten")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Bericht" }));
+    expect(await screen.findByRole("heading", { name: "Klassifizierungsbericht" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Ordner" })).toBeTruthy();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Suche" }));
+    expect(screen.getByRole("searchbox")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Klassifizierungsbericht" })).toBeNull();
   });
 
   it("meldet ruhig, wenn der Dienst nicht antwortet", async () => {

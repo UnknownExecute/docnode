@@ -19,6 +19,8 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import oeffnen, verzeichnisse
+from .einstufung import EinstufungsFehler
+from .klassifizierung import SchemaFehler
 from .dienst import Dienst, OrdnerInArbeit
 from .quellen import QuellenFehler
 
@@ -51,6 +53,32 @@ class OrdnerNeu(BaseModel):
 class Oeffnen(BaseModel):
     pfad: str
     ziel: Literal["datei", "ordner"] = "datei"
+
+
+class StufeNeu(BaseModel):
+    kennung: str | None = None
+    name: str
+
+
+class RegelNeu(BaseModel):
+    art: Literal["pfad", "text", "personendaten"]
+    woerter: list[str]
+    stufe: str
+    ab: int = 1
+
+
+class KlassifizierungNeu(BaseModel):
+    stufen: list[StufeNeu]
+    standard: str
+    regeln: list[RegelNeu]
+
+
+class EinstufungNeu(BaseModel):
+    ziel: Literal["datei", "ordner"]
+    pfade: list[str]
+    stufe: str | None = None
+    vorschlag_uebernehmen: bool = False
+    anmerkung: str = ""
 
 
 def _antwort(status: int, meldung: str) -> JSONResponse:
@@ -241,6 +269,66 @@ def erzeuge_app(
     @app.get("/api/fehler")
     def fehlerliste():
         return dienst.fehlerliste()
+
+    # --- Klassifizierung und Bericht (Phase 2) ---
+    def _mit_ordner(aufruf, ordner: str | None, *args, **kwargs):
+        try:
+            return aufruf(ordner or None, *args, **kwargs)
+        except KeyError:
+            raise Fehler(404, f"Den Ordner „{ordner}“ gibt es nicht.") from None
+
+    @app.get("/api/klassifizierung")
+    def klassifizierung_lesen():
+        return dienst.klassifizierung()
+
+    @app.put("/api/klassifizierung")
+    def klassifizierung_schreiben(koerper: KlassifizierungNeu):
+        try:
+            return dienst.setze_klassifizierung(koerper.model_dump())
+        except SchemaFehler as fehler:
+            raise Fehler(400, str(fehler)) from fehler
+
+    @app.get("/api/bericht")
+    def bericht_ueberblick(ordner: str | None = None):
+        return _mit_ordner(dienst.bericht, ordner)
+
+    @app.get("/api/bericht/dokumente")
+    def bericht_dokumente(
+        ordner: str | None = None, pfad: str | None = None, vorschlag: str | None = None,
+        stufe: str | None = None,
+        status: Literal["bestaetigt", "geerbt", "offen"] | None = None,
+        art: str | None = None,
+        nur: Literal["abweichungen", "personendaten", "duplikate", "fehler"] | None = None,
+        versatz: int = Query(0, ge=0), anzahl: int = Query(100, ge=1, le=500),
+    ):
+        return _mit_ordner(dienst.bericht_dokumente, ordner, pfad=pfad, vorschlag=vorschlag,
+                           stufe=stufe, status=status, art=art, nur=nur, versatz=versatz, anzahl=anzahl)
+
+    @app.get("/api/bericht/duplikate")
+    def bericht_duplikate(ordner: str | None = None):
+        return _mit_ordner(dienst.bericht_duplikate, ordner)
+
+    @app.get("/api/bericht/export")
+    def bericht_export(format: Literal["html", "md", "csv", "xlsx"] = "html", ordner: str | None = None):
+        try:
+            inhalt, typ, name = dienst.bericht_export(format, ordner or None)
+        except KeyError:
+            raise Fehler(404, f"Den Ordner „{ordner}“ gibt es nicht.") from None
+        return Response(inhalt, media_type=typ,
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.post("/api/einstufung")
+    def einstufung_neu(koerper: EinstufungNeu):
+        try:
+            return dienst.einstufen(koerper.ziel, koerper.pfade, koerper.stufe,
+                                    vorschlag_uebernehmen=koerper.vorschlag_uebernehmen,
+                                    anmerkung=koerper.anmerkung)
+        except EinstufungsFehler as fehler:
+            raise Fehler(400, str(fehler)) from fehler
+
+    @app.get("/api/einstufung/verlauf")
+    def einstufung_verlauf(pfad: str | None = None):
+        return dienst.einstufungsverlauf(pfad or None)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     def api_unbekannt(rest: str):

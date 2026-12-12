@@ -2,7 +2,9 @@
 // unter jeder Adresse läuft, unter der der Dienst sie ausliefert.
 
 import type {
-  Dateifehler, Modus, Quellordner, Stand, Suchantwort, Verzeichnisse, Vorschaudaten,
+  Dateifehler, Dokumentfilter, Dokumentliste, Duplikatgruppe, Klassifizierung,
+  KlassifizierungNeu, Modus, Quellordner, Stand, Suchantwort, Ueberblick, Verlaufseintrag,
+  Verzeichnisse, Vorschaudaten,
 } from "./typen";
 
 export class Dienstfehler extends Error {
@@ -36,7 +38,7 @@ async function rufe<T>(pfad: string, optionen?: RequestInit): Promise<T> {
   return (await antwort.json()) as T;
 }
 
-function schreibend(methode: "POST" | "DELETE", koerper: unknown = {}): RequestInit {
+function schreibend(methode: "POST" | "PUT" | "DELETE", koerper: unknown = {}): RequestInit {
   return {
     method: methode,
     headers: { "Content-Type": "application/json" },
@@ -81,3 +83,51 @@ export const holeVerzeichnisse = (pfad?: string | null) =>
   rufe<Verzeichnisse>(pfad ? `api/verzeichnisse?pfad=${q(pfad)}` : "api/verzeichnisse");
 
 export const holeFehler = () => rufe<Dateifehler[]>("api/fehler");
+
+// --- Klassifizierung und Bericht ---------------------------------------------
+
+/** Hängt die gesetzten Angaben als Abfrage an. Leere Werte fallen weg. */
+export function mitAngaben(pfad: string, angaben: Record<string, string | number | null | undefined>): string {
+  const teile = Object.entries(angaben)
+    .filter(([, wert]) => wert !== null && wert !== undefined && wert !== "")
+    .map(([name, wert]) => `${name}=${q(String(wert))}`);
+  return teile.length ? `${pfad}?${teile.join("&")}` : pfad;
+}
+
+export const holeKlassifizierung = (signal?: AbortSignal) =>
+  rufe<Klassifizierung>("api/klassifizierung", { signal });
+
+export const speichereKlassifizierung = (neu: KlassifizierungNeu) =>
+  rufe<Klassifizierung>("api/klassifizierung", schreibend("PUT", neu));
+
+export const holeUeberblick = (ordner?: string | null, signal?: AbortSignal) =>
+  rufe<Ueberblick>(mitAngaben("api/bericht", { ordner }), { signal });
+
+export const holeBerichtsdokumente = (
+  filter: Dokumentfilter,
+  versatz = 0,
+  anzahl = 100,
+  signal?: AbortSignal,
+) => rufe<Dokumentliste>(mitAngaben("api/bericht/dokumente", { ...filter, versatz, anzahl }), { signal });
+
+export const holeDuplikate = (ordner?: string | null, signal?: AbortSignal) =>
+  rufe<Duplikatgruppe[]>(mitAngaben("api/bericht/duplikate", { ordner }), { signal });
+
+/** Hält die Entscheidung eines Menschen fest. `stufe` null nimmt sie zurück,
+ *  `"vorschlag"` übernimmt je Ziel die vorgeschlagene Stufe. */
+export function stufeEin(ziel: "datei" | "ordner", pfade: string[], stufe: string | null | "vorschlag") {
+  const koerper =
+    stufe === "vorschlag"
+      ? { ziel, pfade, vorschlag_uebernehmen: true, anmerkung: "" }
+      : { ziel, pfade, stufe, anmerkung: "" };
+  return rufe<{ geschrieben: number }>("api/einstufung", schreibend("POST", koerper));
+}
+
+export const holeVerlauf = (signal?: AbortSignal) =>
+  rufe<Verlaufseintrag[]>("api/einstufung/verlauf", { signal });
+
+export const EXPORTFORMATE = ["html", "xlsx", "csv", "md"] as const;
+export type Exportformat = (typeof EXPORTFORMATE)[number];
+
+export const exportAdresse = (format: Exportformat, ordner?: string | null) =>
+  mitAngaben("api/bericht/export", { format, ordner });

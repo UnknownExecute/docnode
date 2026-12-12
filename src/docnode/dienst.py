@@ -15,10 +15,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, abgleich, ocr, quellen, vorschau
+from . import __version__, abgleich, analyse, bericht, einstufung, klassifizierung, ocr, personendaten, quellen, vorschau
 from .einbettung import STANDARD_MODELLPFAD, BgeM3Einbetter, Einbetter, HashEinbetter, erzeuge_einbetter
 from .pipeline import indexiere
 from .quellen import QuellenFehler
+from .rechte import angemeldeter_benutzer
 from .speicher import Bereich, Speicher
 from .suche import MODI, suche_dokumente
 from .typen import Quellordner
@@ -339,6 +340,8 @@ class Dienst:
             with self._lage:
                 self._letzter_stand[kennung] = stand
                 self._letzte_meldung = None
+        # Phase 2: Befunde für den Bericht nachziehen (liest nur den Index)
+        analyse.analysiere(speicher, praefix)
         with self._lage:
             self._letzter_abgleich[kennung] = time.time()
 
@@ -460,6 +463,123 @@ class Dienst:
             "groesse": eintrag.groesse,
             "geaendert": eintrag.geaendert,
         }
+
+    # --- Klassifizierung und Bericht (Phase 2) ------------------------------
+    def klassifizierung(self) -> dict:
+        with self._db_sperre:
+            schema = klassifizierung.lies(self._speicher)
+        return dict(klassifizierung.als_dict(schema), regelstand=klassifizierung.regelstand(schema),
+                    arten=[{"art": art, "name": name, "schwere": schwere}
+                           for art, (name, schwere) in personendaten.ARTEN.items()])
+
+    def setze_klassifizierung(self, daten: dict) -> dict:
+        """Speichert Stufen und Regeln. Wirft klassifizierung.SchemaFehler."""
+        schema = klassifizierung.aus_dict(daten)
+        with self._db_sperre:
+            klassifizierung.schreibe(self._speicher, schema)
+        return self.klassifizierung()
+
+    def _bericht(self, ordner: str | None = None):
+        """Der aktuelle Bericht. Fehlende Befunde werden vorher nachgezogen."""
+        with self._db_sperre:
+            if ordner is not None and ordner not in [o.kennung for o in quellen.lies(self._speicher)]:
+                raise KeyError(ordner)
+            analyse.analysiere(self._speicher, f"{ordner}/" if ordner else "")
+            return bericht.erstelle(self._speicher, ordner)
+
+    @staticmethod
+    def _dokument(d) -> dict:
+        return {
+            "pfad": d.pfad, "name": d.pfad.rsplit("/", 1)[-1], "groesse": d.groesse,
+            "geaendert": d.geaendert, "seiten": d.seiten, "fehler": d.fehler,
+            "vorschlag": d.vorschlag, "gruende": list(d.gruende), "stufe": d.stufe, "status": d.status,
+            "bestaetigt_von": d.bestaetigt_von, "bestaetigt_am": d.bestaetigt_am,
+            "geerbt_von": d.geerbt_von, "abweichung": d.abweichung, "kennzeichnung": d.kennzeichnung,
+            "personendaten": [{"art": f.art, "name": personendaten.bezeichnung(f.art),
+                               "schwere": personendaten.schwere(f.art), "anzahl": f.anzahl,
+                               "seiten": list(f.seiten), "beispiel": f.beispiel}
+                              for f in d.personendaten],
+            "duplikat": d.duplikat,
+        }
+
+    def bericht(self, ordner: str | None = None) -> dict:
+        """Überblick: Kennzahlen, Stufen und Ordner. Wirft KeyError bei unbekanntem Ordner."""
+        b = self._bericht(ordner)
+        return {
+            "erstellt": b.erstellt,
+            "bereich": b.bereich,
+            "regelstand": b.regelstand,
+            "stufen": [{"kennung": s.kennung, "name": s.name} for s in b.schema.stufen],
+            "standard": b.schema.standard,
+            "kennzahlen": bericht.kennzahlen(b),
+            "ordner": [{
+                "pfad": o.pfad, "dokumente": o.dokumente, "je_stufe": o.je_stufe,
+                "vorschlag": o.vorschlag, "stufe": o.stufe, "status": o.status,
+                "bestaetigt_von": o.bestaetigt_von, "bestaetigt_am": o.bestaetigt_am,
+                "mit_personendaten": o.mit_personendaten, "offen": o.offen,
+                "abweichungen": o.abweichungen,
+            } for o in b.ordner],
+        }
+
+    def bericht_dokumente(self, ordner: str | None = None, *, pfad: str | None = None,
+                          vorschlag: str | None = None, stufe: str | None = None,
+                          status: str | None = None, art: str | None = None, nur: str | None = None,
+                          versatz: int = 0, anzahl: int = 100) -> dict:
+        """Die Dokumente des Berichts, gefiltert und seitenweise."""
+        dokumente = self._bericht(ordner).dokumente
+        if pfad:
+            praefix = pfad.strip("/") + "/"
+            dokumente = [d for d in dokumente if d.pfad.startswith(praefix)]
+        if vorschlag:
+            dokumente = [d for d in dokumente if d.vorschlag == vorschlag]
+        if stufe:
+            dokumente = [d for d in dokumente if d.stufe == stufe]
+        if status:
+            dokumente = [d for d in dokumente if d.status == status]
+        if art:
+            dokumente = [d for d in dokumente if any(f.art == art for f in d.personendaten)]
+        if nur == "abweichungen":
+            dokumente = [d for d in dokumente if d.abweichung]
+        elif nur == "personendaten":
+            dokumente = [d for d in dokumente if d.personendaten]
+        elif nur == "duplikate":
+            dokumente = [d for d in dokumente if d.duplikat]
+        elif nur == "fehler":
+            dokumente = [d for d in dokumente if d.fehler]
+        return {"gesamt": len(dokumente), "versatz": versatz,
+                "dokumente": [self._dokument(d) for d in dokumente[versatz:versatz + anzahl]]}
+
+    def bericht_duplikate(self, ordner: str | None = None) -> list[dict]:
+        b = self._bericht(ordner)
+        zu = {d.pfad: d for d in b.dokumente}
+        return [{
+            "nummer": nummer, "art": g.art, "aehnlichkeit": g.aehnlichkeit,
+            "ueberzaehlig": g.ueberzaehlig,
+            "dateien": [{"pfad": p, "groesse": zu[p].groesse, "geaendert": zu[p].geaendert,
+                         "stufe": zu[p].stufe, "vorschlag": zu[p].vorschlag} for p in g.pfade if p in zu],
+        } for nummer, g in enumerate(b.duplikate, start=1)]
+
+    def bericht_export(self, format: str, ordner: str | None = None) -> tuple[bytes, str, str]:
+        """(Inhalt, Inhaltstyp, Dateiname). Wirft ValueError bei unbekanntem Format."""
+        if format not in bericht.FORMATE:
+            raise ValueError(f"Unbekanntes Format: {format}")
+        return bericht.exportiere(self._bericht(ordner), format)
+
+    def einstufen(self, ziel: str, pfade: list[str], stufe: str | None = None, *,
+                  vorschlag_uebernehmen: bool = False, anmerkung: str = "") -> dict:
+        """Hält die Entscheidung des angemeldeten Benutzers fest. Wirft
+        einstufung.EinstufungsFehler."""
+        with self._db_sperre:
+            geschrieben = einstufung.setze(
+                self._speicher, angemeldeter_benutzer(), ziel, pfade, stufe,
+                vorschlag_uebernehmen=vorschlag_uebernehmen, anmerkung=anmerkung)
+        return {"geschrieben": geschrieben}
+
+    def einstufungsverlauf(self, pfad: str | None = None) -> list[dict]:
+        with self._db_sperre:
+            verlauf = self._speicher.einstufungsverlauf(pfad, hoechstens=500)
+        return [{"ziel": e.ziel, "pfad": e.pfad, "stufe": e.stufe, "von": e.von, "am": e.am,
+                 "vorschlag": e.vorschlag, "anmerkung": e.anmerkung} for e in verlauf]
 
     def datei_pfad(self, pfad: str) -> Path | None:
         """Der Ort der Originaldatei, aber nur für Dateien, die im Index stehen

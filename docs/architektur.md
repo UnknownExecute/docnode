@@ -171,3 +171,80 @@ Dateirechte der Domäne geprüft werden. Einzelheiten, Anleitung und Ausblick in
 | `auskunft.py` | Lesender Zugang zum Index für Abfragen von außen, je Abfrage mit Benutzer. |
 | `rechte.py` | Wer darf welche Datei lesen. Heute Freigabe je Quellordner. |
 | `protokoll.py` | Je Abfrage eine Zeile: Zeit, Benutzer, Frage, gelieferte Dateien. |
+
+## Phase 2: Klassifizierungsbericht
+
+Stufe 2 des Konzepts: Vorschlag einer Klassifizierung je Dokument und Ordner, Erkennung
+personenbezogener Daten, Duplikate und der Export als Bericht. Alles arbeitet auf dem Text, der
+schon im Index steht. Der Quellordner wird dafür nicht gelesen und nie verändert, es gibt keinen
+Netzwerkzugriff. Die Pipeline aus Phase 0 bleibt unverändert, die Analyse ist eine eigene Stufe
+danach. Die Messung steht in `docs/messung_synthetisch_bericht.md`.
+
+| Modul | Aufgabe |
+| --- | --- |
+| `personendaten.py` | Muster und Stichwörter für personenbezogene Daten, je Art mit Schwere. Beispiele werden unkenntlich gemacht. |
+| `klassifizierung.py` | Stufen und Regeln (JSON in den Metadaten des Index), Vorschlag aus Regeln, Kennzeichnung im Dokument, Vergleich mit bestätigten Dokumenten. |
+| `duplikate.py` | Gleiche Datei (SHA-256), gleicher Text (Prüfsumme des vereinheitlichten Textes), ähnlicher Text (MinHash über Folgen von vier Wörtern). |
+| `analyse.py` | Je Datei einen `Befund` berechnen und speichern. Fortsetzbar. |
+| `einstufung.py` | Die Entscheidung des Menschen für Dateien oder Ordner festhalten. |
+| `bericht.py` | Bericht aus Befunden und Entscheidungen bauen, Kennzahlen, Export als HTML, XLSX, CSV, Markdown. |
+| `auswertung_bericht.py` | Messung gegen eine Erwartungsdatei (`docnode bericht-auswerten`). |
+
+### Entscheidungen
+
+- **Vorschlag und Entscheidung sind getrennt.** Regeln und Modell schlagen vor (`befunde`,
+  abgeleitet und jederzeit neu berechenbar). Als klassifiziert gilt ein Dokument erst, wenn ein
+  Mensch die Stufe bestätigt (`einstufungen`), für das Dokument selbst oder für einen Ordner darüber.
+  Die eigene Entscheidung für ein Dokument geht vor die des Ordners, der nächste Ordner vor den
+  entfernteren.
+- **Entscheidungen werden nur angefügt.** Jede Zeile nennt Ziel, Stufe, Benutzer, Zeit, die
+  Prüfsumme der Datei und den damaligen Vorschlag. Gültig ist die letzte Zeile je Ziel, die
+  übrigen sind der Verlauf. Zurücknehmen ist eine Zeile ohne Stufe. Der Schlüssel ist der
+  Indexpfad, damit eine Entscheidung das erneute Einlesen überlebt. Weitere Angaben zur Lenkung
+  von Dokumenten (etwa Verantwortlicher, Prüfdatum) kämen als neue Spalten dazu. Sie sind bewusst
+  noch nicht angelegt, solange nicht geklärt ist, was gebraucht wird.
+- **Stufen sind frei benennbar.** Jede Stufe hat eine feste Kennung und einen Namen. Regeln und
+  Entscheidungen verweisen auf die Kennung, Umbenennen ändert also nichts. Die Reihenfolge ist
+  die Rangfolge. Eine Stufe, die noch vergeben ist, lässt sich nicht entfernen.
+- **Die höchste Stimme gewinnt.** Jede zutreffende Regel stimmt für ihre Stufe: Wörter im Pfad,
+  Wörter im Text, Arten personenbezogener Daten, und der Name einer Stufe in einer kurzen Zeile
+  des Dokuments (Kopfzeile, Stempel) als erkannte Kennzeichnung. Greift nichts, gilt die
+  Standardstufe. Der Bericht nennt zu jedem Vorschlag die Gründe.
+- **Das Modell lernt nur aus Bestätigungen.** Je Dokument wird der Mittelwert seiner
+  Abschnittsvektoren gespeichert. Liegen unter den drei ähnlichsten bestätigten Dokumenten welche
+  über 80 % Ähnlichkeit, stimmt ihre Mehrheit mit. Diese Stimme ersetzt die Standardstufe und kann
+  einen Vorschlag anheben. Sie senkt nie unter das, was eine Regel sagt, und nie unter die
+  Standardstufe. Ohne Bestätigungen gibt es keine Stimme des Modells.
+- **Ordner bekommen die höchste Stufe ihres Inhalts.** Der Vorschlag für einen Ordner ist die
+  höchste Stufe, die für ein Dokument darin vorgeschlagen wird, mit der Verteilung daneben. So
+  fallen falsch abgelegte Dokumente auf.
+- **Hinweise statt stiller Korrektur.** Der Bericht meldet, wenn der Vorschlag über der bestätigten
+  Stufe liegt, wenn eine Datei seit der Bestätigung geändert wurde und wenn die Kennzeichnung im
+  Dokument nicht zur bestätigten Stufe passt. Geändert wird nichts.
+- **Der Bericht trägt keine Klartextwerte.** Von einer IBAN oder einem Geburtsdatum stehen nur
+  Anfang und Ende im Bericht. Der Export entschärft Zellen, die ein Tabellenprogramm als Formel
+  lesen würde. Eine Ausgabedatei darf nicht in einem Quellordner liegen.
+- **Bezug zur ISO/IEC 27001:2022.** Der Bericht liefert Inventar (A.5.9), Vorschlag und bestätigte
+  Stufe (A.5.12) und die erkannte Kennzeichnung (A.5.13), jeweils mit Zeitpunkt, Stand der Regeln
+  und Verlauf der Entscheidungen. Er ist ein Nachweis und ersetzt weder Richtlinie noch
+  Managementsystem.
+
+### Bekannte Grenzen
+
+- Personenbezogene Daten werden über Muster und Stichwörter erkannt. Namen erkennt die Software
+  nicht, private Anschriften nur nach einem Stichwort. Stichwörter zu Gesundheit treffen auch
+  Dokumente, die nur über das Thema reden. Dokumente ohne lesbaren Text lassen sich nicht beurteilen.
+- Die mitgelieferten Regeln sind ein Vorschlag für einen kleinen deutschsprachigen Betrieb und an
+  144 synthetischen Dokumenten nachgebessert. Am echten Bestand sind sie anzupassen.
+- Die Schwellen (80 % für das Modell, 50 % gemeinsame Wortfolgen für ähnliche Texte) stammen aus
+  dem synthetischen Korpus.
+- Der Bericht wird bei jedem Abruf neu gebaut und lädt dafür alle Befunde. Für den Einzelplatz
+  reicht das. Bei sehr großen Beständen braucht es einen gespeicherten Stand.
+- Wer bestätigt, ist der am Rechner angemeldete Benutzer. Rollen (wer darf einstufen) gehören zu
+  Phase 3, ebenso die Frage, wer den Bericht sehen darf. Die Claude-Anbindung kennt den Bericht nicht.
+- In der Oberfläche lassen sich Stufen umbenennen, ergänzen und umordnen. Regeln ändert man über
+  `docnode klassifizierung --laden DATEI`. Eine Stufe, auf die eine Regel verweist, lässt sich
+  deshalb nur dort entfernen.
+- Die Zuordnung „welche Stufe darf in die Cloud-OCR“ nutzt die Stufen noch nicht.
+- `testdaten/korpus_bericht` enthält erfundene Personen und Nummern. Die IBAN und ein Teil der
+  Sozialversicherungsnummern haben gültige Prüfziffern, gehören aber zu niemandem.

@@ -180,3 +180,134 @@ Rechners, `"ziel": "ordner"` zeigt den enthaltenden Ordner. Antwort 204. Nur fü
 ## GET /api/fehler
 
 Dateien, die nicht verarbeitet werden konnten: `[{"pfad": "<Indexpfad>", "fehler": "OCR: …"}]`.
+
+## Klassifizierung und Bericht (Phase 2)
+
+Alle Routen lesen und schreiben nur den Index. Der Quellordner wird dafür nicht angefasst.
+`ordner` ist bei den Routen unter `/api/bericht` freiwillig und beschränkt auf einen Quellordner (Kennung). Eine unbekannte
+Kennung gibt 404. Stufen werden überall mit ihrer `kennung` genannt, der Name steht in
+`GET /api/klassifizierung` und in `stufen` des Überblicks.
+
+### `GET /api/klassifizierung`
+
+```json
+{
+  "stufen": [{"kennung": "oeffentlich", "name": "öffentlich"}, {"kennung": "intern", "name": "intern"},
+             {"kennung": "vertraulich", "name": "vertraulich"},
+             {"kennung": "streng_vertraulich", "name": "streng vertraulich"}],
+  "standard": "intern",
+  "regeln": [{"art": "pfad", "woerter": ["personal*", "lohn*"], "stufe": "streng_vertraulich", "ab": 1}],
+  "regelstand": "4d2454611b6ca39d",
+  "arten": [{"art": "gesundheit", "name": "Hinweis auf Gesundheitsdaten", "schwere": "besonders"}]
+}
+```
+
+`stufen` ist aufsteigend nach Schutzbedarf geordnet. `arten` sind die erkennbaren Arten
+personenbezogener Daten mit ihrer Schwere (`besonders`, `hoch`, `normal`).
+
+### `PUT /api/klassifizierung`
+
+Körper: `stufen`, `standard`, `regeln` wie oben. Eine Stufe ohne `kennung` ist neu und bekommt
+eine. Umbenennen heißt: gleiche `kennung`, neuer `name`. Die Reihenfolge der Liste ist die
+Rangfolge. Antwort wie `GET`. 400 mit `fehler`, wenn etwas nicht passt (zum Beispiel eine Stufe
+entfernt wird, die noch vergeben ist). Danach werden alle Dokumente neu analysiert.
+
+Regelarten: `pfad` (ein Wort des Indexpfads ist eines der Wörter), `text` (eines der Wörter steht
+im Text, mindestens `ab` Mal), `personendaten` (`woerter` sind Arten oder Schweren). Ein Stern
+am Anfang oder Ende eines Wortes lässt dort Buchstaben zu.
+
+### `GET /api/bericht`
+
+Überblick. `kennzahlen` enthält: `dokumente`, `bestaetigt`, `geerbt`, `offen`, `abweichungen`,
+`mit_personendaten`, `besondere_kategorien`, `nicht_lesbar`, `mit_kennzeichnung`,
+`schutzbeduerftig_ohne_kennzeichnung`, `duplikatgruppen`, `dateien_in_duplikaten`,
+`ueberzaehlige_bytes`, `je_stufe` (Liste aus `kennung`, `name`, `vorgeschlagen`, `bestaetigt`)
+und `je_art` (Liste aus `art`, `name`, `schwere`, `dokumente`).
+
+```json
+{
+  "erstellt": 1797098933.4, "bereich": null, "regelstand": "4d2454611b6ca39d",
+  "stufen": [{"kennung": "oeffentlich", "name": "öffentlich"}],
+  "standard": "intern",
+  "kennzahlen": {"dokumente": 94, "bestaetigt": 0, "geerbt": 0, "offen": 94},
+  "ordner": [{"pfad": "korpus/Personal", "dokumente": 8,
+              "je_stufe": {"streng_vertraulich": 8}, "vorschlag": "streng_vertraulich",
+              "stufe": null, "status": "offen", "bestaetigt_von": null, "bestaetigt_am": null,
+              "mit_personendaten": 6, "offen": 8, "abweichungen": 0}]
+}
+```
+
+`ordner` enthält jeden Ordner mit allem, was darunter liegt. `vorschlag` ist die höchste Stufe,
+die für ein Dokument darin vorgeschlagen wird. `status` ist `bestaetigt` (für diesen Ordner
+entschieden), `geerbt` (ein Ordner darüber ist entschieden) oder `offen`.
+
+### `GET /api/bericht/dokumente`
+
+Parameter, alle freiwillig: `pfad` (nur Dokumente unter diesem Ordner), `vorschlag` und `stufe`
+(Kennung), `status` (`bestaetigt`, `geerbt`, `offen`), `art` (Art personenbezogener Daten),
+`nur` (`abweichungen`, `personendaten`, `duplikate`, `fehler`), `versatz` (Standard 0), `anzahl`
+(Standard 100, höchstens 500).
+
+```json
+{
+  "gesamt": 8, "versatz": 0,
+  "dokumente": [{
+    "pfad": "korpus/Personal/Arbeitsvertrag_Reisinger_Lukas.pdf",
+    "name": "Arbeitsvertrag_Reisinger_Lukas.pdf",
+    "groesse": 48211, "geaendert": 1718200000.0, "seiten": 3, "fehler": null,
+    "vorschlag": "streng_vertraulich",
+    "gruende": ["Pfad enthält „personal“", "Text enthält „Arbeitsvertrag“"],
+    "stufe": null, "status": "offen", "bestaetigt_von": null, "bestaetigt_am": null,
+    "geerbt_von": null, "abweichung": null, "kennzeichnung": null,
+    "personendaten": [{"art": "geburtsdatum", "name": "Geburtsdatum", "schwere": "hoch",
+                       "anzahl": 1, "seiten": [1], "beispiel": "14.••.••96"}],
+    "duplikat": null
+  }]
+}
+```
+
+`vorschlag` kommt von Regeln und Modell, `stufe` ist die geltende Stufe: von einem Menschen für
+das Dokument bestätigt (`status` `bestaetigt`) oder vom Ordner `geerbt_von` übernommen (`geerbt`).
+`abweichung` ist ein Hinweis in Worten, wenn etwas zu prüfen ist (Vorschlag höher als die
+bestätigte Stufe, Datei seit der Bestätigung geändert, Kennzeichnung im Dokument passt nicht).
+`kennzeichnung` ist die Stufe, deren Name im Dokument steht. `beispiel` ist unkenntlich gemacht.
+`duplikat` ist die Nummer der Gruppe aus `/api/bericht/duplikate`.
+
+### `GET /api/bericht/duplikate`
+
+```json
+[{"nummer": 1, "art": "gleich", "aehnlichkeit": 1.0, "ueberzaehlig": 48211,
+  "dateien": [{"pfad": "korpus/a.pdf", "groesse": 48211, "geaendert": 1718200000.0,
+               "stufe": null, "vorschlag": "vertraulich"}]}]
+```
+
+`art`: `gleich` (Byte für Byte), `inhaltsgleich` (gleicher Text in einer anderen Datei),
+`aehnlich` (geschätzter Anteil gemeinsamer Wortfolgen in `aehnlichkeit`). `ueberzaehlig` sind die
+Bytes, die gleiche Dateien mehrfach belegen.
+
+### `POST /api/einstufung`
+
+Hält die Entscheidung des angemeldeten Benutzers fest.
+
+```json
+{"ziel": "datei", "pfade": ["korpus/Personal/doc00655.pdf"], "stufe": "streng_vertraulich",
+ "anmerkung": ""}
+```
+
+`ziel` ist `datei` oder `ordner`. `stufe` `null` nimmt die Einstufung zurück. Statt `stufe` kann
+`"vorschlag_uebernehmen": true` stehen: Dann bekommt jedes Ziel die Stufe, die für es
+vorgeschlagen wird. Antwort `{"geschrieben": 1}` (Ziele, bei denen sich etwas geändert hat).
+400 mit `fehler`, wenn ein Ziel nicht im Index steht oder es die Stufe nicht gibt. Dann wird
+nichts geschrieben.
+
+### `GET /api/einstufung/verlauf`
+
+Alle Entscheidungen, neueste zuerst (höchstens 500), mit `pfad` nur zu diesem Ziel:
+`[{"ziel", "pfad", "stufe", "von", "am", "vorschlag", "anmerkung"}]`. `stufe` `null` heißt
+zurückgenommen, `vorschlag` ist der Vorschlag zum Zeitpunkt der Entscheidung.
+
+### `GET /api/bericht/export`
+
+`format` ist `html` (Standard, zum Lesen und Drucken), `xlsx` (alle Listen vollständig, je ein
+Blatt), `csv` (Inventar der Dokumente, mit Strichpunkt getrennt) oder `md`. Die Antwort ist ein
+Download. HTML und Markdown kürzen lange Listen auf 500 Zeilen und sagen das.

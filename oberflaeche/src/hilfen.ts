@@ -1,6 +1,6 @@
 // Reine Hilfsfunktionen ohne Zugriff auf Browser oder Dienst.
 
-import type { Bereich, Quellordner, Stand } from "./typen";
+import type { Bereich, Einstufungsstatus, Quellordner, Stand, Stufe } from "./typen";
 
 export interface Stueck {
   text: string;
@@ -118,4 +118,55 @@ export function ordnerZustand(ordner: Quellordner): string {
   if (!ordner.vorhanden) return "nicht erreichbar";
   if (ordner.wartet) return "Abgleich steht an";
   return ordner.ueberwacht ? "wird überwacht" : "nur regelmäßiger Abgleich";
+}
+
+// --- Klassifizierung und Bericht ---------------------------------------------
+
+/** Name einer Stufe zur Kennung. Unbekannte Kennungen bleiben lesbar stehen. */
+export function stufenName(stufen: Stufe[], kennung: string | null | undefined): string {
+  if (!kennung) return "–";
+  return stufen.find((s) => s.kennung === kennung)?.name ?? kennung;
+}
+
+/** Unix-Zeit (Sekunden) als Datum mit Uhrzeit, z. B. "12.12.2026, 14:05". */
+export function formatiereZeitpunkt(unixzeit: number | null | undefined): string {
+  if (!unixzeit) return "";
+  const d = new Date(unixzeit * 1000);
+  const zwei = (x: number) => String(x).padStart(2, "0");
+  return `${formatiereDatum(unixzeit)}, ${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+}
+
+/** Anteil 0…1 als ganze Prozent, z. B. "87 %". */
+export function prozent(anteil: number): string {
+  return `${Math.round(anteil * 100)} %`;
+}
+
+const STATUSNAMEN: Record<Einstufungsstatus, string> = {
+  bestaetigt: "bestätigt",
+  geerbt: "über Ordner bestätigt",
+  offen: "offen",
+};
+
+export function statusName(status: Einstufungsstatus): string {
+  return STATUSNAMEN[status] ?? status;
+}
+
+/** Verteilung der Vorschläge in der Rangfolge der Stufen, höchste zuerst:
+ *  "8 streng vertraulich · 2 intern". */
+export function verteilung(stufen: Stufe[], jeStufe: Record<string, number>): string {
+  const bekannt = [...stufen].reverse().map((s) => s.kennung);
+  const rest = Object.keys(jeStufe).filter((k) => !bekannt.includes(k));
+  return [...bekannt, ...rest]
+    .filter((k) => (jeStufe[k] ?? 0) > 0)
+    .map((k) => `${ganz.format(jeStufe[k])} ${stufenName(stufen, k)}`)
+    .join(" · ");
+}
+
+/** Verschiebt den Eintrag an `stelle` um `schritt` Plätze. Geht es nicht, bleibt die Liste gleich. */
+export function verschiebe<T>(liste: T[], stelle: number, schritt: number): T[] {
+  const ziel = stelle + schritt;
+  if (stelle < 0 || stelle >= liste.length || ziel < 0 || ziel >= liste.length) return liste;
+  const neu = [...liste];
+  [neu[stelle], neu[ziel]] = [neu[ziel], neu[stelle]];
+  return neu;
 }

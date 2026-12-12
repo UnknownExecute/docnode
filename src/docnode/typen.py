@@ -114,3 +114,182 @@ class Benutzer:
     name: str
     gruppen: tuple[str, ...] = ()
     herkunft: str = "einzelplatz"  # später 'domaene'
+
+
+# --- Phase 2: Klassifizierung, personenbezogene Daten, Duplikate, Bericht ----------
+
+
+@dataclass(frozen=True)
+class Stufe:
+    """Eine Klassifizierungsstufe. Der Name ist frei wählbar, die Kennung bleibt
+    beim Umbenennen gleich, damit Regeln und Bestätigungen weiter gelten."""
+
+    kennung: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Regel:
+    """Eine Regel für den Vorschlag: Trifft sie zu, stimmt sie für `stufe`.
+
+    art 'pfad': ein Wort im Indexpfad ist eines der `woerter`.
+    art 'text': eines der `woerter` steht im Text.
+    Bei beiden lässt ein Stern am Anfang oder Ende des Wortes dort Buchstaben zu.
+    art 'personendaten': ein Fund, dessen Art oder Schwere in `woerter` steht.
+    `ab` ist die Mindestzahl der Fundstellen (Text) oder Funde (personendaten)."""
+
+    art: str
+    woerter: tuple[str, ...]
+    stufe: str
+    ab: int = 1
+
+
+@dataclass(frozen=True)
+class Klassifizierungsschema:
+    """Stufen (aufsteigend nach Schutzbedarf), Standardstufe und Regeln."""
+
+    stufen: tuple[Stufe, ...]
+    standard: str  # Kennung der Stufe, wenn keine Regel greift
+    regeln: tuple[Regel, ...]
+
+    def rang(self, kennung: str | None) -> int:
+        """Stelle der Stufe in der Reihenfolge, -1 für unbekannt oder None."""
+        for stelle, stufe in enumerate(self.stufen):
+            if stufe.kennung == kennung:
+                return stelle
+        return -1
+
+    def name(self, kennung: str | None) -> str:
+        for stufe in self.stufen:
+            if stufe.kennung == kennung:
+                return stufe.name
+        return kennung or ""
+
+
+@dataclass(frozen=True)
+class Personenfund:
+    """Eine Art personenbezogener (oder sonst schutzbedürftiger) Angaben in einem
+    Dokument. Das Beispiel ist unkenntlich gemacht, der Klartext steht nur im Dokument."""
+
+    art: str
+    anzahl: int  # verschiedene Werte
+    seiten: tuple[int, ...]
+    beispiel: str
+
+
+@dataclass(frozen=True)
+class Befund:
+    """Was die Analyse über eine Datei herausgefunden hat. Abgeleitet aus dem Index
+    und jederzeit neu berechenbar."""
+
+    rel_pfad: str
+    regelstand: str  # Fingerabdruck von Schema und Regeln, mit denen analysiert wurde
+    vorschlag: str  # Kennung der Stufe laut Regeln
+    gruende: tuple[str, ...]
+    personendaten: tuple[Personenfund, ...] = ()
+    kennzeichnung: str | None = None  # Stufe, deren Name im Dokument steht
+    text_hash: str | None = None  # Prüfsumme des vereinheitlichten Textes
+    signatur: bytes | None = None  # MinHash für ähnliche Dokumente
+    vektor: bytes | None = None  # mittlerer Bedeutungsvektor (float32), falls vorhanden
+    analysiert: float = 0.0
+
+
+@dataclass(frozen=True)
+class Inventareintrag:
+    """Eine Datei im Index mit ihrem Befund (ohne Signatur und Vektor)."""
+
+    rel_pfad: str
+    groesse: int
+    geaendert: float
+    seiten: int
+    quelle: str
+    sha256: str
+    fehler: str | None
+    befund: Befund | None
+
+
+@dataclass(frozen=True)
+class Einstufung:
+    """Eine Entscheidung eines Menschen: Diese Datei oder dieser Ordner hat diese
+    Stufe. Jede Entscheidung bleibt als Zeile erhalten (Nachweis). Gültig ist die
+    jeweils letzte je Ziel. `stufe` None nimmt die Einstufung zurück."""
+
+    ziel: str  # 'datei' oder 'ordner'
+    pfad: str  # Indexpfad der Datei oder des Ordners (ohne Schrägstrich am Ende)
+    stufe: str | None
+    von: str
+    am: float
+    sha256: str | None = None  # Stand der Datei bei der Entscheidung
+    vorschlag: str | None = None  # was die Software zu dem Zeitpunkt vorschlug
+    anmerkung: str = ""
+
+
+@dataclass(frozen=True)
+class Duplikatgruppe:
+    """Dateien, die gleich oder fast gleich sind.
+
+    art 'gleich': Byte für Byte gleich. 'inhaltsgleich': gleicher Text, andere Datei.
+    'aehnlich': Text stimmt weitgehend überein (geschätzter Anteil in `aehnlichkeit`)."""
+
+    art: str
+    pfade: tuple[str, ...]
+    aehnlichkeit: float
+    ueberzaehlig: int  # Bytes, die Byte für Byte gleiche Dateien der Gruppe mehrfach belegen
+
+
+@dataclass(frozen=True)
+class Dokumentzeile:
+    """Ein Dokument im Bericht."""
+
+    pfad: str
+    groesse: int
+    geaendert: float
+    seiten: int
+    fehler: str | None
+    vorschlag: str | None  # Stufe laut Regeln und Modell
+    gruende: tuple[str, ...]
+    stufe: str | None  # geltende Stufe (bestätigt oder vom Ordner geerbt), sonst None
+    status: str  # 'bestaetigt', 'geerbt' oder 'offen'
+    bestaetigt_von: str | None
+    bestaetigt_am: float | None
+    geerbt_von: str | None  # Ordner, von dem die Stufe stammt
+    abweichung: str | None  # Hinweis, wenn Vorschlag und geltende Stufe nicht passen
+    kennzeichnung: str | None
+    personendaten: tuple[Personenfund, ...]
+    duplikat: int | None  # Nummer der Duplikatgruppe im Bericht
+
+
+@dataclass(frozen=True)
+class Ordnerzeile:
+    """Ein Ordner im Bericht, mit allem, was darunter liegt."""
+
+    pfad: str
+    dokumente: int
+    je_stufe: dict[str, int]  # Vorschläge der Dokumente je Stufe
+    vorschlag: str | None  # höchste vorgeschlagene Stufe im Ordner
+    stufe: str | None  # bestätigte Stufe des Ordners (auch geerbt)
+    status: str  # 'bestaetigt', 'geerbt' oder 'offen'
+    bestaetigt_von: str | None
+    bestaetigt_am: float | None
+    mit_personendaten: int
+    offen: int  # Dokumente ohne geltende Stufe
+    abweichungen: int
+
+
+@dataclass
+class Bericht:
+    """Der Klassifizierungsbericht: Inventar und Nachweis zu einem Zeitpunkt."""
+
+    erstellt: float
+    version: str
+    index: str
+    bereich: str | None  # Kennung des Quellordners oder None für alles
+    quellordner: list[Quellordner]
+    schema: Klassifizierungsschema
+    regelstand: str
+    einbetter: str
+    dokumente: list[Dokumentzeile]
+    ordner: list[Ordnerzeile]
+    duplikate: list[Duplikatgruppe]
+    verlauf: list[Einstufung] = field(default_factory=list)  # Entscheidungen, neueste zuerst
+    kennzeichnung_daten: str = ""  # z. B. "synthetischer Korpus"
