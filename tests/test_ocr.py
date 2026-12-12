@@ -52,3 +52,56 @@ def test_gemischtes_pdf_behaelt_vorhandenen_text(tmp_path: Path):
     assert ocr_seiten == 1
     assert "echter Textschicht" in seiten[0].text
     assert "Wartungsvertrag" in seiten[1].text
+
+
+def test_mehrere_dateien_parallel_in_der_reihenfolge_der_auftraege(tmp_path: Path):
+    worte = ["Gewährleistung", "Heizkessel", "Lieferschein", "Mahnung", "Kostenvoranschlag"]
+    auftraege = []
+    for i, wort in enumerate(worte):
+        pfad = tmp_path / f"scan_{i}.pdf"
+        schreibe_scan_pdf(pfad, [f"Dokument {wort}"])
+        auftraege.append((pfad, lies_text(pfad)))
+    foto = tmp_path / "foto.png"
+    zeichne_bild("Foto vom Typenschild").save(foto, dpi=(200, 200))
+    auftraege.append((foto, []))
+    kaputt = tmp_path / "kaputt.pdf"
+    kaputt.write_bytes(b"%PDF-1.4 das ist kein PDF")
+    auftraege.insert(2, (kaputt, []))
+
+    ergebnisse = ocr.ocr_parallel(auftraege, kerne=4)
+    assert len(ergebnisse) == 7
+    assert ergebnisse[2].fehler and ergebnisse[2].seiten == []  # Fehler stoppt die anderen nicht
+    gute = ergebnisse[:2] + ergebnisse[3:6]
+    for wort, ergebnis in zip(worte, gute):
+        assert ergebnis.fehler is None and ergebnis.ocr_seiten == 1 and ergebnis.sekunden > 0
+        assert wort in ergebnis.seiten[0].text
+    assert "Typenschild" in ergebnisse[6].seiten[0].text
+
+
+def test_kernbudget_gibt_nie_mehr_als_vorhanden():
+    import threading
+    import time
+
+    budget = ocr._Kernbudget(3)
+    assert budget.nimm(8) == 3  # ein langes PDF bekommt höchstens alle Kerne
+    budget.gib(3)
+    belegt = hoechstens = 0
+    sperre = threading.Lock()
+
+    def arbeite(bedarf):
+        nonlocal belegt, hoechstens
+        n = budget.nimm(bedarf)
+        with sperre:
+            belegt += n
+            hoechstens = max(hoechstens, belegt)
+        time.sleep(0.01)
+        with sperre:
+            belegt -= n
+        budget.gib(n)
+
+    faeden = [threading.Thread(target=arbeite, args=(b,)) for b in [1, 2, 3, 1, 1, 2, 3, 1]]
+    for f in faeden:
+        f.start()
+    for f in faeden:
+        f.join(timeout=10)
+    assert hoechstens <= 3 and belegt == 0
