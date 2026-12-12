@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS dateien (
     groesse INTEGER, geaendert REAL, sha256 TEXT, rechte TEXT, besitzer TEXT,
     seiten INTEGER DEFAULT 0, zeichen INTEGER DEFAULT 0,
     quelle TEXT,                 -- 'text', 'ocr' oder 'gemischt'
+    -- ocr_quelle TEXT ('lokal' oder 'claude') wird im Konstruktor ergänzt
     ocr_seiten INTEGER DEFAULT 0,
     text_sekunden REAL DEFAULT 0, ocr_sekunden REAL DEFAULT 0,
     einbett_sekunden REAL DEFAULT 0,
@@ -74,6 +75,9 @@ class Speicher:
         sqlite_vec.load(self.db)
         self.db.enable_load_extension(False)
         self.db.executescript(_SCHEMA)
+        # Ältere Indexdateien kennen die Spalte noch nicht.
+        if "ocr_quelle" not in {z[1] for z in self.db.execute("PRAGMA table_info(dateien)")}:
+            self.db.execute("ALTER TABLE dateien ADD COLUMN ocr_quelle TEXT")
 
         vorhanden = self.meta("einbetter")
         if einbetter_name is not None:
@@ -143,6 +147,7 @@ class Speicher:
         seiten: int = 0,
         quelle: str = "text",
         ocr_seiten: int = 0,
+        ocr_quelle: str | None = None,
         text_sekunden: float = 0.0,
         ocr_sekunden: float = 0.0,
         einbett_sekunden: float = 0.0,
@@ -156,10 +161,10 @@ class Speicher:
             cur = self.db.execute(
                 "INSERT INTO dateien(rel_pfad, groesse, geaendert, sha256, rechte, besitzer,"
                 " seiten, zeichen, quelle, ocr_seiten, text_sekunden, ocr_sekunden,"
-                " einbett_sekunden, fehler) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " einbett_sekunden, fehler, ocr_quelle) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (info.rel_pfad, info.groesse, info.geaendert, info.sha256, info.rechte,
                  info.besitzer, seiten, sum(len(a.text) for a in abschnitte), quelle,
-                 ocr_seiten, text_sekunden, ocr_sekunden, einbett_sekunden, fehler),
+                 ocr_seiten, text_sekunden, ocr_sekunden, einbett_sekunden, fehler, ocr_quelle),
             )
             datei_id = cur.lastrowid
             dateiname = re.sub(r"[\W_]+", " ", info.rel_pfad)
@@ -234,7 +239,8 @@ class Speicher:
             " COALESCE(SUM(text_sekunden),0), COALESCE(SUM(ocr_sekunden),0),"
             " COALESCE(SUM(einbett_sekunden),0), COALESCE(SUM(zeichen),0),"
             " COALESCE(SUM(fehler IS NOT NULL),0),"
-            " COALESCE(SUM(CASE WHEN ocr_seiten > 0 THEN 1 ELSE 0 END),0)"
+            " COALESCE(SUM(CASE WHEN ocr_seiten > 0 THEN 1 ELSE 0 END),0),"
+            " COALESCE(SUM(CASE WHEN ocr_quelle = 'claude' THEN 1 ELSE 0 END),0)"
             " FROM dateien"
         ).fetchone()
         abschnitte = self.db.execute("SELECT COUNT(*) FROM abschnitte").fetchone()[0]
@@ -243,6 +249,7 @@ class Speicher:
             "dateien": z[0], "seiten": z[1], "ocr_seiten": z[2],
             "text_sekunden": z[3], "ocr_sekunden": z[4], "einbett_sekunden": z[5],
             "zeichen": z[6], "fehler": z[7], "ocr_dateien": z[8],
+            "cloud_dateien": z[9],  # Dateien, deren Seiten an die Anthropic-API gingen
             "abschnitte": abschnitte,
             "einbetter": self.einbetter_name,
             "letzter_lauf": json.loads(letzter) if letzter else None,

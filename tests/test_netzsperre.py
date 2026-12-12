@@ -69,3 +69,19 @@ def test_proxy_angaben_verschwinden_waehrend_der_sperre(monkeypatch):
         netzsperre.freigeben()
     assert os.environ["HTTPS_PROXY"] == "http://127.0.0.1:9"
     assert os.environ["http_proxy"] == "http://127.0.0.1:9"
+
+
+def test_proxy_nur_fuer_hilfsprozess_mit_netz(monkeypatch):
+    import sys
+
+    from docnode import ocr
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:3128")
+    befehl = [sys.executable, "-c", "import os; print(os.environ.get('HTTPS_PROXY', '-'))"]
+    netzsperre.sperren()
+    try:
+        assert netzsperre.gemerkte_proxys()["HTTPS_PROXY"] == "http://127.0.0.1:3128"
+        assert ocr._starte(befehl, 30).stdout.decode().strip() == "-"
+        assert ocr._starte(befehl, 30, mit_netz=True).stdout.decode().strip() == "http://127.0.0.1:3128"
+    finally:
+        netzsperre.freigeben()

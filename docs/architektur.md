@@ -12,7 +12,8 @@ Seiten pro Minute schafft die Verarbeitung ohne Grafikkarte?
 ## Regeln
 
 - Quellordner werden nur gelesen, nie verändert.
-- Kein Netzwerkzugriff zur Laufzeit. Modelle werden einmalig lokal abgelegt.
+- Kein Netzwerkzugriff zur Laufzeit. Modelle werden einmalig lokal abgelegt. Einzige weitere
+  Ausnahme ist die Cloud-OCR, wenn sie ausdrücklich eingeschaltet wird (siehe unten).
 - Python, jede Stufe als eigenes Modul mit Tests.
 
 ## Weg eines Dokuments
@@ -21,7 +22,7 @@ Seiten pro Minute schafft die Verarbeitung ohne Grafikkarte?
 | --- | --- | --- |
 | 1 Einlesen | `einlesen.py` | Ordner durchlaufen; je Datei Pfad, Größe, Änderungsdatum, SHA-256, Rechte und Besitzer. Versteckte Dateien, Sperrdateien und Verknüpfungen werden übersprungen. |
 | 2a Text | `text.py` | Vorhandenen Text lesen: PDF (pypdf, je Seite), DOCX (mit Tabellen, Kopf- und Fußzeile), XLSX (je Blatt), PPTX (je Folie mit Notizen), TXT/MD. |
-| 2b OCR | `ocr.py` | Nur ohne Textschicht: PDFs über OCRmyPDF (`--skip-text`, Deutsch+Englisch, Drehung und Schräglage korrigiert), Bilder direkt über Tesseract. Ausgabe nur in einen temporären Ordner. |
+| 2b OCR | `ocr.py`, `ocr_claude.py` | Nur ohne Textschicht. Quelle `lokal` (Standard): PDFs über OCRmyPDF (`--skip-text`, Deutsch+Englisch, Drehung und Schräglage korrigiert), Bilder direkt über Tesseract. Quelle `claude`: Seiten ohne Text gehen an die Anthropic-API. Mehrere Dateien laufen gleichzeitig. Ausgabe nur in einen temporären Ordner. |
 | 3 Abschnitte | `abschnitte.py` | Je Seite Abschnitte bis 1200 Zeichen mit 200 Zeichen Überlappung, geschnitten an Absatz- und Satzgrenzen. |
 | 4 Einbettung | `einbettung.py` | BGE-M3, dichte Vektoren mit 1024 Dimensionen, auf dem Prozessor. |
 | 5 Index | `speicher.py` | SQLite: Tabellen `dateien` und `abschnitte`, Volltext mit FTS5, Vektoren mit sqlite-vec (Kosinus). |
@@ -43,6 +44,21 @@ gemeinsamen Datentypen und `netzsperre.py` setzt die Netzwerkregel durch.
   suchen deshalb als Wortanfang ("rechnung*" findet "Rechnungsnummer"). Zusammengesetzte Wörter,
   in denen der Begriff hinten steht, findet nur die Vektorsuche.
 - **Dateiname zählt mit.** Der Pfad steht mit halbem Gewicht im Volltextindex.
+- **Stapelweise mit paralleler OCR.** Die Pipeline nimmt je 32 Dateien: Text lesen, dann OCR für
+  alle Dateien des Stapels gleichzeitig, dann Einbettung und Index. Die Kerne werden verteilt:
+  Ein einseitiger Scan bekommt einen Kern, ein PDF mit vielen leeren Seiten entsprechend mehr
+  (OCRmyPDF `--jobs`). OCR und Einbettung laufen nacheinander, damit sie sich die Kerne nicht streitig machen.
+- **OCR-Quelle einstellbar, Cloud nur auf Verlangen.** Standard ist `lokal`. Mit
+  `--ocr-quelle claude` (in der Pipeline `ocr_quelle="claude"`) liest Claude die Seiten ohne
+  Textschicht. Das ist bei schlechten Scans und Handschrift besser, kostet je Seite und die Seiten
+  verlassen das Haus. Deshalb ist die Trennung hart: Der Hauptprozess bleibt auch dann vom Netz
+  gesperrt. Er startet je Datei den Hilfsprozess `python -m docnode.ocr_claude`, der genau diese
+  Datei liest, nur die Seiten ohne Text sendet (je Anfrage höchstens 10) und den Text zurückgibt.
+  Seiten mit Textschicht, der Index und alle anderen Dateien gehen nie hinaus. Je Datei steht in
+  `dateien.ocr_quelle`, woher der OCR-Text stammt, und der Bericht nennt die Zahl der gesendeten
+  Dateien. Zugangsdaten kommen aus `ANTHROPIC_API_KEY` oder `ant auth login`, das Modell aus
+  `--claude-modell` (Standard `claude-opus-5-5`). Die Zuordnung zu Klassifizierungsstufen
+  (welche Ordner überhaupt in die Cloud dürfen) fehlt noch und gehört zu einer späteren Phase.
 - **pypdf statt PyMuPDF.** PyMuPDF wäre schneller, steht aber unter AGPL. Für ein
   Verkaufsprodukt ist pypdf (BSD) die sichere Wahl.
 - **Rechte werden gespeichert, aber noch nicht geprüft.** Phase 0 legt Unix-Rechte und Besitzer
@@ -53,8 +69,12 @@ gemeinsamen Datentypen und `netzsperre.py` setzt die Netzwerkregel durch.
 - Kein altes Office (`.doc`, `.xls`, `.ppt`), keine E-Mails, keine kennwortgeschützten PDFs.
   Der Lauf zählt übersprungene Endungen.
 - XLSX-Formeln liefern nur den gespeicherten Wert.
-- OCR läuft Datei für Datei. OCRmyPDF verteilt nur die Seiten einer Datei auf mehrere Kerne,
-  einseitige Scans nutzen also einen Kern. Mehrere Dateien parallel wären der nächste Hebel.
+- Die lokale OCR ist durch die Rechenzeit begrenzt (rund 3 Kernsekunden je Seite, davon etwa
+  1 Sekunde für Drehung und Schräglage). Mehr Tempo bringt nur mehr Kerne oder der Verzicht
+  auf diese Korrekturen.
+- Die Cloud-OCR ist gegen einen Ersatzserver getestet, aber noch nicht gegen die echte
+  Anthropic-API gelaufen (kein Schlüssel vorhanden). Trefferquote, Kosten und Tempo sind offen.
+  Fehlen die Zugangsdaten, wird das je Datei als Fehler vermerkt und nichts gesendet.
 - Die Vektorsuche in sqlite-vec vergleicht mit allen Vektoren. Das reicht für einige
   hunderttausend Abschnitte und ist bei größeren Beständen neu zu bewerten.
 - Der Index liegt im Klartext vor. Verschlüsselung gehört zu Phase 3.

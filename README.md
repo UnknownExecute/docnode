@@ -55,11 +55,27 @@ Richtiges Dokument in den Top 5, Ziel mindestens 80 %:
 
 | Durchsatz | Ergebnis |
 | --- | --- |
-| OCR | 23 Seiten pro Minute (praktisch ein Kern) |
-| Einbettung mit BGE-M3 | 83 Seiten bzw. 122 Abschnitte pro Minute |
+| OCR (lokal) | 58 Seiten pro Minute (mehrere Dateien gleichzeitig; vorher 23) |
+| Einbettung mit BGE-M3 | 85 Seiten bzw. 124 Abschnitte pro Minute |
 | Suchanfrage (Hybrid) | rund 130 ms |
 
 Gewicht und Listentiefe der Rangfusion wurden an denselben 80 Fragen eingestellt. Die Werte
 müssen am echten Bestand bestätigt werden.
+
+## OCR-Quelle
+
+Standard ist die lokale OCR (Tesseract über OCRmyPDF), dabei verlässt nichts den Rechner.
+Wer bei schlechten Scans oder Handschrift bessere Ergebnisse braucht, kann ausdrücklich auf
+Claude umstellen:
+
+```bash
+uv pip install -e ".[cloud]"
+export ANTHROPIC_API_KEY=...          # oder: ant auth login
+docnode indexieren korpus --ocr-quelle claude
+```
+
+Dann gehen die Seiten ohne Textschicht an die Anthropic-API, und nur diese. Das kostet je Seite.
+Der Bericht nennt, wie viele Dateien gesendet wurden. Diese Option ist getestet, aber noch nicht
+gegen die echte API gemessen.
 
 Aufbau und Regeln: `docs/architektur.md` und `CLAUDE.md`.

@@ -91,3 +91,13 @@ class Abgleichsbefund:
     @property
     def noetig(self) -> bool:
         return bool(self.neu or self.geaendert or self.entfernt)
+
+
+@dataclass
+class OcrErgebnis:
+    """Ergebnis der OCR für eine Datei. Bei `fehler` sind die Seiten leer."""
+
+    seiten: list[Seite]
+    ocr_seiten: int = 0
+    sekunden: float = 0.0
+    fehler: str | None = None

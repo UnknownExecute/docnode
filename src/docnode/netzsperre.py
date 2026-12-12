@@ -28,6 +28,12 @@ _PROXY_VARIABLEN = ("http_proxy", "https_proxy", "all_proxy", "ftp_proxy")
 _gemerkte_proxys: dict[str, str] = {}
 
 
+def gemerkte_proxys() -> dict[str, str]:
+    """Die Proxy-Angaben, die `sperren()` aus der Umgebung genommen hat. Gedacht für
+    den einen Hilfsprozess, der ausdrücklich ins Netz darf (Cloud-OCR)."""
+    return dict(_gemerkte_proxys)
+
+
 def ist_lokal(familie: int, adresse) -> bool:
     """Wahr, wenn eine Verbindung zu dieser Adresse den Rechner nicht verlässt."""
     if familie == getattr(socket, "AF_UNIX", object()):
