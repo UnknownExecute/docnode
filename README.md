@@ -22,6 +22,22 @@ Unter Windows: venv mit `.venv\Scripts\activate` aktivieren. Scans und Fotos bra
 werden nur Dateien mit vorhandenem Text durchsucht. Ohne Modell geht `--einbetter keiner`
 (nur Volltext, eigene Indexdatei mit `--db`).
 
+## Aus Claude heraus suchen
+
+docnode lässt sich an Claude Desktop oder Claude Code anbinden (MCP). Dann beantwortet Claude
+Fragen aus den eigenen Dokumenten und nennt die Fundstelle. Diese Anbindung ist **standardmäßig
+aus**: Was Claude als Treffer oder Dokumenttext bekommt, geht an Anthropic und verlässt den Rechner.
+
+```bash
+uv pip install -e ".[claude]"
+docnode mcp --db index/dienst.db --an-claude-freigeben            # alle Ordner im Index
+docnode mcp --db index/dienst.db --an-claude-freigeben --ordner korpus   # nur dieser Ordner
+```
+
+Den Befehl startet man nicht selbst, sondern trägt ihn in Claude Desktop ein. Die Anleitung für
+Windows, was genau übertragen wird und wie der domänenweite Betrieb später aussieht, steht in
+`docs/claude_anbindung.md`. Jede Abfrage wird neben dem Index protokolliert.
+
 ## Kommandozeile und Messung
 
 ```bash

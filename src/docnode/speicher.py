@@ -52,6 +52,7 @@ class Speicher:
         dimension: int | None = None,
         modellpfad: str | None = None,
         mehrere_threads: bool = False,
+        nur_lesen: bool = False,
     ):
         """Öffnet oder erstellt den Index.
 
@@ -61,8 +62,15 @@ class Speicher:
         `mehrere_threads` erlaubt, die Verbindung aus mehreren Threads zu benutzen.
         Der Aufrufer muss die Zugriffe dann selbst nacheinander ordnen (der Dienst
         hält dafür eine Sperre).
+
+        `nur_lesen` öffnet einen bestehenden Index, ohne irgendetwas daran zu ändern
+        (für die Claude-Anbindung, die neben dem Dienst auf denselben Index schaut).
         """
         self.pfad = str(pfad)
+        self.nur_lesen = nur_lesen
+        if nur_lesen:
+            self._oeffne_nur_lesend(mehrere_threads)
+            return
         if self.pfad != ":memory:":
             Path(self.pfad).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.pfad, check_same_thread=not mehrere_threads, timeout=30)
@@ -99,6 +107,20 @@ class Speicher:
                 "distance_metric=cosine)"
             )
         self.db.commit()
+
+    def _oeffne_nur_lesend(self, mehrere_threads: bool) -> None:
+        if not Path(self.pfad).is_file():
+            raise FileNotFoundError(f"Index {self.pfad} nicht gefunden.")
+        adresse = Path(self.pfad).resolve().as_uri() + "?mode=ro"
+        self.db = sqlite3.connect(adresse, uri=True, check_same_thread=not mehrere_threads,
+                                  timeout=30)
+        self.db.execute("PRAGMA busy_timeout = 30000")
+        self.db.enable_load_extension(True)
+        sqlite_vec.load(self.db)
+        self.db.enable_load_extension(False)
+        self.db.execute("PRAGMA query_only = ON")
+        self.einbetter_name = self.meta("einbetter") or "keiner"
+        self.dimension = int(self.meta("dimension") or 0)
 
     # --- Metadaten -------------------------------------------------------
     def meta(self, schluessel: str) -> str | None:

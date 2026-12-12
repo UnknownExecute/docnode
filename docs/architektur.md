@@ -155,3 +155,19 @@ bleibt unverändert, der Dienst ruft `pipeline.indexiere` nur auf. Die HTTP-Schn
 - Der Index liegt unverschlüsselt vor, und der Dienst kennt keine Anmeldung. Wer am Rechner
   angemeldet ist, erreicht ihn. Das gehört zu Phase 3.
 - Fehlt das Modell, wird nicht indexiert, und die Suche läuft nur im Volltext.
+
+## Claude-Anbindung
+
+`docnode mcp --an-claude-freigeben` stellt den Index als MCP-Server bereit, damit Claude Desktop
+darin suchen kann. Das ist eine eigene Option neben dem Dienst und standardmäßig aus, weil die
+Antworten über Claude an Anthropic gehen. Der Prozess selbst bleibt hinter der Netzsperre und
+öffnet den Index nur lesend. Jede Abfrage trägt einen `Benutzer`, läuft durch eine
+`Rechtepruefung` und wird protokolliert. Damit ist die Stelle vorbereitet, an der in Phase 3 die
+Dateirechte der Domäne geprüft werden. Einzelheiten, Anleitung und Ausblick in `docs/claude_anbindung.md`.
+
+| Modul | Aufgabe |
+| --- | --- |
+| `mcp_server.py` | Übersetzung nach MCP: `dokumente_suchen`, `dokument_lesen`, `index_stand`. |
+| `auskunft.py` | Lesender Zugang zum Index für Abfragen von außen, je Abfrage mit Benutzer. |
+| `rechte.py` | Wer darf welche Datei lesen. Heute Freigabe je Quellordner. |
+| `protokoll.py` | Je Abfrage eine Zeile: Zeit, Benutzer, Frage, gelieferte Dateien. |
