@@ -18,14 +18,8 @@ import argparse
 import getpass
 import os
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-
-import smb_rechte  # noqa: E402
-import verzeichnis_ldap  # noqa: E402
-
-from docnode import acl  # noqa: E402
+from docnode import acl, smb_rechte, verzeichnis_ldap
 
 
 def main() -> int:

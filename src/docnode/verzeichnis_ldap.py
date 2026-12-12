@@ -1,4 +1,5 @@
-"""Benutzer und ihre Gruppen aus dem Verzeichnisdienst lesen (Prototyp für den Rechtetest).
+"""Benutzer und ihre Gruppen aus dem Verzeichnisdienst lesen. Nur der Hilfsprozess
+`rechte_leser.py` lädt dieses Modul.
 
 Fragt Active Directory (hier: Samba als Domänencontroller) über LDAP nach der SID des
 Kontos und nach `tokenGroups`. Dieses berechnete Attribut liefert die SIDs aller
@@ -13,8 +14,8 @@ from ldap3 import BASE, SUBTREE, Connection, Server, Tls
 from ldap3.protocol.formatters.formatters import format_sid
 from ldap3.utils.conv import escape_filter_chars
 
-from docnode.acl import SID_ANGEMELDETE, SID_JEDER, SID_NETZWERK
-from docnode.typen import Benutzer
+from .acl import SID_ANGEMELDETE, SID_JEDER, SID_NETZWERK
+from .typen import Benutzer
 
 _KONTO_GESPERRT = 0x2
 # Jedes angemeldete Konto trägt diese SIDs, sie stehen aber nicht im Verzeichnis:
@@ -24,18 +25,28 @@ ALLGEMEINE_SIDS = (SID_JEDER, SID_ANGEMELDETE, SID_NETZWERK)
 
 class Verzeichnis:
     def __init__(self, server: str, benutzer: str, kennwort: str, basis: str, *,
-                 zertifikat_pruefen: bool = True, zusatz_sids: tuple[str, ...] = ()):
+                 zertifikat_pruefen: bool = True, ca_datei: str | None = None,
+                 zusatz_sids: tuple[str, ...] = (), port: int = 636):
         """`zusatz_sids`: SIDs, die jedes Domänenkonto zusätzlich bekommt, etwa die lokale
         Gruppe „Benutzer“ (S-1-5-32-545) eines Dateiservers. Lokale Gruppen eines
         Mitgliedsservers kennt das Verzeichnis nicht."""
-        tls = Tls(validate=ssl.CERT_REQUIRED if zertifikat_pruefen else ssl.CERT_NONE)
-        self._ldap = Connection(Server(server, port=636, use_ssl=True, tls=tls),
+        tls = Tls(validate=ssl.CERT_REQUIRED if zertifikat_pruefen else ssl.CERT_NONE,
+                  ca_certs_file=ca_datei)
+        self._ldap = Connection(Server(server, port=port, use_ssl=True, tls=tls),
                                 user=benutzer, password=kennwort, auto_bind=True)
         self._basis = basis
         self._zusatz = tuple(zusatz_sids)
 
     def schliessen(self) -> None:
         self._ldap.unbind()
+
+    def alle_namen(self) -> list[str]:
+        """Anmeldenamen aller Benutzerkonten (ohne Computerkonten), seitenweise gelesen."""
+        eintraege = self._ldap.extend.standard.paged_search(
+            self._basis, "(&(objectCategory=person)(objectClass=user)(sAMAccountName=*))", SUBTREE,
+            attributes=["sAMAccountName"], paged_size=500, generator=True)
+        return sorted(str(e["attributes"]["sAMAccountName"]) for e in eintraege
+                      if e.get("type") == "searchResEntry")
 
     def benutzer(self, name: str) -> tuple[Benutzer, bool] | None:
         """Der Benutzer mit allen Gruppen-SIDs und ob das Konto aktiv ist.

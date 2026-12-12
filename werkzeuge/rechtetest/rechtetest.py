@@ -7,8 +7,8 @@ Voraussetzung: `umgebung_aufbauen.sh` ist gelaufen. Dann:
 Ablauf:
 1. Die Freigaben `daten` und `leitung` in einen Index einlesen (vom Dateisystem des Servers,
    im Betrieb wäre das die eingehängte Freigabe).
-2. Abgleich: Rechte aller Dateien und Ordner über SMB lesen, Freigaberechte lesen, Konten
-   mit Gruppen über LDAP lesen, alles im Index speichern.
+2. Abgleich wie im Betrieb (`docnode.rechteabgleich` mit dem Hilfsprozess `rechte_leser`):
+   Rechte aller Dateien und Ordner über SMB, Konten mit Gruppen über LDAP, alles in den Index.
 3. Vorhersage der `AclPruefung` für jedes Konto und jede Datei mit dem vergleichen, was der
    Server wirklich tut, wenn sich das Konto anmeldet und die Datei zum Lesen öffnet.
 4. Dieselbe Suche als verschiedene Konten über `Auskunft` stellen.
@@ -25,17 +25,14 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-
-import smb_rechte  # noqa: E402
-import verzeichnis_ldap  # noqa: E402
 from smbprotocol.exceptions import SMBException  # noqa: E402
 
-from docnode import quellen  # noqa: E402
+from docnode import quellen, rechteabgleich, smb_rechte  # noqa: E402
 from docnode.auskunft import Auskunft, KeinZugriff  # noqa: E402
 from docnode.pipeline import indexiere  # noqa: E402
 from docnode.rechte import AclPruefung, verzeichnis_benutzer  # noqa: E402
 from docnode.speicher import Bereich, Speicher  # noqa: E402
+from docnode.typen import Abgleichsauftrag, Freigabequelle, Verzeichnisquelle  # noqa: E402
 
 SERVER = "127.0.0.1"
 KENNWORT = "Test!Pass123"
@@ -52,37 +49,44 @@ def samba_tool(*argumente: str) -> None:
     subprocess.run([*SAMBA_TOOL, *argumente], check=True, capture_output=True)
 
 
+def freigaberechte_samba_lokal(freigabe: str) -> bytes:
+    """Nur für die Testumgebung: liest die Rechte der Freigabe auf dem Samba-Rechner selbst
+    (`sharesec`) und wandelt sie ins Binärformat. Samba als Domänencontroller gibt sie über
+    srvsvc nicht heraus, der Abgleich meldet dort „Freigaberechte nicht lesbar“."""
+    sddl = subprocess.run(["sharesec", freigabe, "--viewsddl"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+    programm = ("import sys; from samba.dcerpc import security; from samba.ndr import ndr_pack; "
+                "sys.stdout.buffer.write(ndr_pack(security.descriptor.from_sddl(sys.argv[1], "
+                "security.dom_sid('S-1-5-21-0-0-0'))))")
+    return subprocess.run(["/usr/bin/python3.12", "-c", programm, sddl], check=True,
+                          capture_output=True).stdout
+
+
+def auftrag(freigaben=FREIGABEN, konten: bool = True) -> Abgleichsauftrag:
+    return Abgleichsauftrag(
+        konto=DIENSTKONTO, domaene="firma.test",
+        freigaben=tuple(Freigabequelle(f, SERVER, f) for f in freigaben),
+        verzeichnis=Verzeichnisquelle(SERVER, "DC=firma,DC=test", zertifikat_pruefen=False,
+                                      konten=KONTEN) if konten else None)
+
+
 def gleiche_rechte_ab(speicher: Speicher, freigaben=FREIGABEN) -> dict:
-    """Liest Rechte über SMB und schreibt sie in den Index."""
-    zahlen = {}
+    """Der Abgleich von docnode (Hilfsprozess `rechte_leser`), ohne Konten. Die Freigaberechte
+    kommen in der Testumgebung von `sharesec`."""
+    ergebnis = rechteabgleich.gleiche_ab(speicher, auftrag(freigaben, konten=False), KENNWORT)
+    unerwartet = [f for f in ergebnis.fehler if "Freigaberechte nicht lesbar" not in f]
+    assert not unerwartet, unerwartet
     for freigabe in freigaben:
-        with smb_rechte.Freigabe(SERVER, freigabe, DIENSTKONTO, KENNWORT) as verbindung:
-            baum = verbindung.lies_baum()
-        jetzt = time.time()
-        z = speicher.setze_pfadrechte(
-            freigabe + "/", {f"{freigabe}/{pfad}": daten for pfad, daten in baum.rechte.items()}, jetzt)
-        beschreibung = smb_rechte.freigaberechte(SERVER, freigabe, DIENSTKONTO, KENNWORT, "FIRMA")
-        z["freigaberechte_ueber"] = "srvsvc"
-        if not beschreibung:  # Samba als Domänencontroller liefert hier nichts
-            beschreibung = smb_rechte.freigaberechte_samba_lokal(freigabe)
-            z["freigaberechte_ueber"] = "sharesec auf dem Server"
-        speicher.setze_freigaberechte(freigabe, beschreibung, jetzt)
-        z.update(sekunden=baum.sekunden, fehler=len(baum.fehler))
-        zahlen[freigabe] = z
-    return zahlen
+        speicher.setze_freigaberechte(freigabe, freigaberechte_samba_lokal(freigabe), time.time())
+        ergebnis.freigaben[freigabe]["freigaberechte_ueber"] = "sharesec auf dem Server"
+        ergebnis.freigaben[freigabe]["fehler"] = ergebnis.freigaben[freigabe]["nicht_lesbar"]
+    return ergebnis.freigaben
 
 
 def gleiche_konten_ab(speicher: Speicher) -> float:
     beginn = time.perf_counter()
-    verzeichnis = verzeichnis_ldap.Verzeichnis(
-        SERVER, f"{DIENSTKONTO}@firma.test", KENNWORT, "DC=firma,DC=test", zertifikat_pruefen=False)
-    try:
-        for name in KONTEN:
-            gefunden = verzeichnis.benutzer(name)
-            if gefunden:
-                speicher.setze_verzeichniskonto(gefunden[0], gefunden[1], time.time())
-    finally:
-        verzeichnis.schliessen()
+    ergebnis = rechteabgleich.gleiche_ab(speicher, auftrag((), konten=True), KENNWORT)
+    assert ergebnis.in_ordnung, ergebnis.fehler
     return time.perf_counter() - beginn
 
 
@@ -139,7 +143,7 @@ def main() -> int:
     nur_streng_zu = [(k, d) for k in KONTEN for d in dateien if wie_windows[k][d] and not streng[k][d]]
 
     sag("# Messung Rechtetest (Samba-Testumgebung)\n")
-    sag("Erzeugt von `werkzeuge/rechtetest/rechtetest.py` gegen die Umgebung aus "
+    sag("Erzeugt von `werkzeuge/rechtetest/rechtetest.py` (Abgleich über `docnode.rechteabgleich`) gegen die Umgebung aus "
         "`werkzeuge/rechtetest/umgebung_aufbauen.sh`: Samba " + subprocess.run(
             ["samba", "--version"], capture_output=True, text=True).stdout.strip().removeprefix("Version ")
         + " als Domänencontroller FIRMA.TEST, alles auf 127.0.0.1 in einem Container. "
@@ -258,13 +262,14 @@ def main() -> int:
 
     # --- 6. Durchsatz -------------------------------------------------------
     sag("## Wie schnell sich Rechte lesen lassen\n")
-    with smb_rechte.Freigabe(SERVER, "masse", DIENSTKONTO, KENNWORT) as verbindung:
-        baum = verbindung.lies_baum()
-    z = speicher.setze_pfadrechte("masse/", {f"masse/{p}": d for p, d in baum.rechte.items()}, time.time())
-    sag(f"Freigabe `masse`: {len(baum.rechte)} Pfade (Dateien und Ordner) in {baum.sekunden:.1f} s, "
-        f"das sind **{len(baum.rechte) / baum.sekunden:.0f} Pfade je Sekunde** über eine Verbindung "
-        f"(Loopback, ohne Netzlaufzeit). Verschiedene Sicherheitsbeschreibungen darunter: "
-        f"{z['verschiedene']}. Fehler: {len(baum.fehler)}.\n")
+    beginn = time.perf_counter()
+    z = gleiche_rechte_ab(speicher, ("masse",))["masse"]
+    gesamt = time.perf_counter() - beginn
+    sag(f"Freigabe `masse`: {z['pfade']} Pfade (Dateien und Ordner) in {z['sekunden']:.1f} s gelesen, "
+        f"das sind **{z['pfade'] / z['sekunden']:.0f} Pfade je Sekunde** über eine Verbindung "
+        f"(Loopback, ohne Netzlaufzeit). Der ganze Abgleich mit Start des Hilfsprozesses und Schreiben "
+        f"in den Index: {gesamt:.1f} s. Verschiedene Sicherheitsbeschreibungen darunter: "
+        f"{z['verschiedene']}. Nicht lesbar: {z['fehler']}.\n")
     sag("| Freigabe | Pfade | verschiedene Beschreibungen | Sekunden | Freigaberechte gelesen über |")
     sag("| --- | --- | --- | --- | --- |")
     for freigabe, z in zahlen.items():
@@ -272,7 +277,7 @@ def main() -> int:
             f"{z['freigaberechte_ueber']} |")
     sag("")
     sag(f"Konten mit Gruppen aus LDAP lesen: {konten_sekunden * 1000:.0f} ms für {len(KONTEN)} Konten "
-        "(mit Verbindungsaufbau).\n")
+        "(mit Start des Hilfsprozesses und Verbindungsaufbau).\n")
 
     auskunft.schliessen()
     pruef_speicher.schliessen()

@@ -80,6 +80,12 @@ CREATE TABLE IF NOT EXISTS pfad_rechte (
     beschreibung_id INTEGER NOT NULL REFERENCES rechte_beschreibungen(id),
     gelesen REAL NOT NULL
 );
+-- Zwischenablage eines laufenden Rechteabgleichs. Erst wenn eine Freigabe vollständig
+-- gelesen ist, ersetzt ihr Inhalt die Zeilen in pfad_rechte.
+CREATE TABLE IF NOT EXISTS pfad_rechte_neu (
+    lauf REAL NOT NULL, rel_pfad TEXT NOT NULL, sha256 TEXT NOT NULL, daten BLOB NOT NULL,
+    PRIMARY KEY (lauf, rel_pfad)
+);
 CREATE TABLE IF NOT EXISTS freigabe_rechte (
     kennung TEXT PRIMARY KEY, daten BLOB NOT NULL, gelesen REAL NOT NULL
 );
@@ -578,6 +584,72 @@ class Speicher:
                             "(SELECT beschreibung_id FROM pfad_rechte)")
         return {"pfade": len(rechte), "geaendert": geaendert, "entfernt": len(weg),
                 "verschiedene": len(ids)}
+
+    # Großer Abgleich in Stufen: merken (in Stapeln), dann je Freigabe in einem Zug übernehmen.
+    def beginne_rechteabgleich(self, lauf: float) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM pfad_rechte_neu")  # Reste abgebrochener Läufe
+
+    def merke_pfadrechte(self, lauf: float, rechte: dict[str, bytes]) -> None:
+        with self.db:
+            self.db.executemany(
+                "INSERT OR REPLACE INTO pfad_rechte_neu(lauf, rel_pfad, sha256, daten) VALUES (?, ?, ?, ?)",
+                [(lauf, pfad, hashlib.sha256(daten).hexdigest(), daten) for pfad, daten in rechte.items()])
+
+    def uebernimm_pfadrechte(self, praefix: str, lauf: float) -> dict:
+        """Ersetzt die Rechte aller Pfade unter `praefix` durch die gemerkten dieses Laufs,
+        in einer Transaktion. Liefert Zahlen wie `setze_pfadrechte`."""
+        bereich = "substr(rel_pfad, 1, ?) = ?"
+        wo = (len(praefix), praefix)
+        with self.db:
+            pfade, verschiedene = self.db.execute(
+                f"SELECT COUNT(*), COUNT(DISTINCT sha256) FROM pfad_rechte_neu WHERE lauf = ? AND {bereich}",
+                (lauf, *wo)).fetchone()
+            geaendert = self.db.execute(
+                f"SELECT COUNT(*) FROM pfad_rechte_neu n WHERE n.lauf = ? AND {bereich} AND NOT EXISTS ("
+                "SELECT 1 FROM pfad_rechte p JOIN rechte_beschreibungen b ON b.id = p.beschreibung_id "
+                "WHERE p.rel_pfad = n.rel_pfad AND b.sha256 = n.sha256)", (lauf, *wo)).fetchone()[0]
+            entfernt = self.db.execute(
+                f"SELECT COUNT(*) FROM pfad_rechte WHERE {bereich} AND rel_pfad NOT IN ("
+                "SELECT rel_pfad FROM pfad_rechte_neu WHERE lauf = ?)", (*wo, lauf)).fetchone()[0]
+            self.db.execute(
+                "INSERT OR IGNORE INTO rechte_beschreibungen(sha256, daten) "
+                f"SELECT sha256, daten FROM pfad_rechte_neu WHERE lauf = ? AND {bereich} GROUP BY sha256",
+                (lauf, *wo))
+            self.db.execute(f"DELETE FROM pfad_rechte WHERE {bereich}", wo)
+            self.db.execute(
+                "INSERT INTO pfad_rechte(rel_pfad, beschreibung_id, gelesen) "
+                "SELECT n.rel_pfad, b.id, ? FROM pfad_rechte_neu n JOIN rechte_beschreibungen b "
+                f"ON b.sha256 = n.sha256 WHERE n.lauf = ? AND substr(n.rel_pfad, 1, ?) = ?",
+                (lauf, lauf, *wo))
+            self.db.execute(f"DELETE FROM pfad_rechte_neu WHERE lauf = ? AND {bereich}", (lauf, *wo))
+            self.db.execute("DELETE FROM rechte_beschreibungen WHERE id NOT IN "
+                            "(SELECT beschreibung_id FROM pfad_rechte)")
+        return {"pfade": pfade, "geaendert": geaendert, "entfernt": entfernt,
+                "verschiedene": verschiedene}
+
+    def verwirf_rechteabgleich(self, lauf: float) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM pfad_rechte_neu WHERE lauf = ?", (lauf,))
+
+    def sperre_andere_verzeichniskonten(self, namen: list[str], gelesen: float) -> int:
+        """Konten, die das Verzeichnis nicht mehr kennt, gelten als gesperrt. Liefert ihre Zahl."""
+        behalten = {n.lower() for n in namen}
+        weg = [z[0] for z in self.db.execute("SELECT name FROM verzeichnis_konten WHERE aktiv = 1")
+               if z[0] not in behalten]
+        with self.db:
+            self.db.executemany("UPDATE verzeichnis_konten SET aktiv = 0, gelesen = ? WHERE name = ?",
+                                [(gelesen, n) for n in weg])
+        return len(weg)
+
+    def rechteuebersicht(self) -> dict:
+        """Zahlen zum gespeicherten Stand der Rechte (für Meldungen)."""
+        try:
+            pfade, aeltester = self.db.execute("SELECT COUNT(*), MIN(gelesen) FROM pfad_rechte").fetchone()
+            konten = self.db.execute("SELECT COUNT(*) FROM verzeichnis_konten WHERE aktiv = 1").fetchone()[0]
+        except sqlite3.OperationalError:
+            return {"pfade": 0, "aeltester": None, "konten": 0}
+        return {"pfade": pfade, "aeltester": aeltester, "konten": konten}
 
     def pfadrechte(self, rel_pfade: list[str]) -> dict[str, Rechtestand]:
         """Gespeicherte Rechte je Indexpfad. Pfade ohne Eintrag fehlen im Ergebnis."""
