@@ -1,0 +1,23 @@
+# Vorlage für paket/einstellungen/docnode.toml. Erklärung: docs/firmenbetrieb.md und docs/docker.md
+konto = "docnode-leser"            # Dienstkonto mit Leserecht auf Freigabe und Verzeichnis
+domaene = "firma.local"
+kennwort_datei = "kennwort.txt"    # liegt neben dieser Datei, enthält nur das Kennwort des Dienstkontos
+
+[verzeichnis]
+server = "dc1.firma.local"
+basis = "DC=firma,DC=local"
+# ca_datei = "firmen-ca.pem"
+
+[[freigabe]]
+kennung = "daten"                  # wie der Ordner im Container: /daten
+server = "fs1.firma.local"
+freigabe = "Daten"
+freigaberechte = "lesen"
+
+[server]
+adresse = "0.0.0.0"                # im Container nötig, nach außen entscheidet die Portfreigabe
+port = 8443
+tls_zertifikat = "docnode.pem"
+tls_schluessel = "docnode.key"
+rechner_namen = ["docnode.firma.local"]
+verwalter = ["dominik"]

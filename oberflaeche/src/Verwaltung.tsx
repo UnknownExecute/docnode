@@ -21,6 +21,7 @@ export function rechteHinweis(
   hoechstalterStunden: number,
   jetzt: number = Date.now(),
 ): string {
+  if (ordner.dateien === 0) return "Keine Dateien im Index. Kann der Dienst den Ordner lesen?";
   if (ordner.pfade === 0) return "Keine Rechte gelesen. Niemand findet hier etwas.";
   if (!ordner.freigaberechte) return "Freigaberechte fehlen. Niemand findet hier etwas.";
   if (hoechstalterStunden > 0 && ordner.gelesen && jetzt / 1000 - ordner.gelesen > hoechstalterStunden * 3600) {

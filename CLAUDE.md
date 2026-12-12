@@ -62,6 +62,7 @@ docnode auswerten --fragen fragen.csv --bericht docs/messung.md
 docnode dienst --ordner testdaten/korpus
 # Firmenbetrieb (Phase 3): Anmeldung, Treffer nach Windows-Rechten, Anleitung in docs/firmenbetrieb.md
 DOCNODE_DIENSTKONTO_KENNWORT=... docnode dienst --ordner /mnt/daten --firmenbetrieb docnode.toml
+cd paket && docker compose up -d       # Firmenbetrieb als Container, Anleitung in docs/docker.md
 cd oberflaeche && npm ci && npm run build   # Oberfläche neu bauen (Ausgabe: src/docnode/web_statisch/)
 cd oberflaeche && npm test                  # Tests der Oberfläche
 
@@ -130,4 +131,7 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   `web._FUER_BENUTZER` stehen, und müssen dann nach `zugang.filter` oder `zugang.darf_lesen` gehen.
   Kennwörter nie speichern oder protokollieren. Nach Änderungen daran `tests/test_firmenbetrieb.py`
   und den Test gegen Samba (`tests/test_rechtetest_samba.py`) laufen lassen.
+- Docker-Paket (`paket/`): Das Abbild enthält nur `pyproject.toml` und `src/` (`.dockerignore`), nie
+  Einstellungen, Schlüssel, Modell oder Index. Der Container läuft als Nummer 10001 mit nur lesbarem
+  Dateisystem. Nach Änderungen an `paket/` das Abbild bauen und einmal starten.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

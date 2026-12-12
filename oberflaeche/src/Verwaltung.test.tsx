@@ -59,6 +59,7 @@ describe("Verwaltung", () => {
   it("erklärt, woran es bei einem Ordner hängt", () => {
     const gut = RECHTE.ordner[0];
     expect(rechteHinweis({ ...gut, dateien_mit_rechten: 40 }, 24)).toBe("");
+    expect(rechteHinweis({ ...gut, dateien: 0, dateien_mit_rechten: 0 }, 24)).toContain("Keine Dateien im Index");
     expect(rechteHinweis({ ...gut, freigaberechte: false }, 24)).toContain("Freigaberechte fehlen");
     expect(rechteHinweis({ ...gut, gelesen: JETZT - 30 * 3600 }, 24)).toContain("zu alt");
     expect(rechteHinweis({ ...gut, gelesen: JETZT - 30 * 3600, dateien_mit_rechten: 40 }, 0)).toBe("");

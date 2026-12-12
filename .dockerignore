@@ -1,0 +1,5 @@
+# Nur pyproject.toml und src/ gehen in das Abbild.
+*
+!pyproject.toml
+!src
+**/__pycache__
