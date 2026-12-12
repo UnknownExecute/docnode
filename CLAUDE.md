@@ -2,7 +2,8 @@
 
 Lokale Dokumentensuche für KMU. Stand: Phase 1 (lokaler Dienst mit Web-Oberfläche für den
 Einzelplatz) auf der Pipeline aus Phase 0. Umfang und Aufbau stehen in `docs/architektur.md`,
-die HTTP-Schnittstelle in `docs/schnittstelle.md`, die Claude-Anbindung in `docs/claude_anbindung.md`.
+die HTTP-Schnittstelle in `docs/schnittstelle.md`, die Claude-Anbindung in `docs/claude_anbindung.md`,
+der Machbarkeitstest zur Rechteprüfung für Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
 
 ## Feste Regeln
 
@@ -78,4 +79,11 @@ docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichn
   durch `auskunft.py`, die `Rechtepruefung` (`rechte.py`) und das Protokoll. Neue Wege von außen
   an den Index (HTTP mit Anmeldung, weitere Werkzeuge) gehen ebenfalls über `Auskunft`, nie direkt
   an `Speicher`. Auf der Standardausgabe von `docnode mcp` darf nur das Protokoll stehen.
+- Rechteprüfung (Prototyp für Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung`
+  filtert damit aus dem Index, im Zweifel immer Nein. Rechte und Konten schreibt ein Abgleich in den
+  Index (`speicher.setze_pfadrechte`, `setze_freigaberechte`, `setze_verzeichniskonto`). Code, der dafür
+  mit Dateiserver oder Verzeichnis spricht, liegt nur unter `werkzeuge/rechtetest/` und ist kein Teil
+  von docnode, solange Regel 2 dafür keine Ausnahme hat. Nach Änderungen an `acl.py` oder `rechte.py`
+  den Gesamttest gegen Samba laufen lassen (`docs/rechtepruefung.md`, Abschnitt Testumgebung).
+  Zahlen daraus immer als „gegen Samba“ kennzeichnen, nicht als Windows.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

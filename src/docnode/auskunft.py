@@ -189,10 +189,14 @@ class Auskunft:
         with self._sperre:
             ordner = []
             for o in quellen.lies(self._speicher):
-                if not self._darf(benutzer, o.kennung + "/x"):
+                # Gezählt wird nur, was der Benutzer lesen darf. Ein Ordner ohne eine
+                # einzige lesbare Datei erscheint nur, wenn er als Ganzes freigegeben ist.
+                sichtbar = [e for e in self._speicher.eintraege_im_bereich(o.kennung + "/")
+                            if self._darf(benutzer, e.rel_pfad)]
+                if not sichtbar and not self._darf(benutzer, o.kennung + "/x"):
                     continue
-                dateien, fehler = self._speicher.zaehle_bereich(o.kennung + "/")
-                ordner.append({"ordner": o.kennung, "dateien": dateien, "nicht_lesbar": fehler})
+                ordner.append({"ordner": o.kennung, "dateien": len(sichtbar),
+                               "nicht_lesbar": sum(e.fehler is not None for e in sichtbar)})
             if not ordner:  # Index von `docnode indexieren`: ein Ordner ohne Kennung
                 pfade = [p for p in self._speicher.alle_dateien() if self._darf(benutzer, p)]
                 if pfade:

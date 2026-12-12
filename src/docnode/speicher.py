@@ -6,6 +6,7 @@ Wechsel auf Postgres mit pgvector möglich bleibt.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -15,7 +16,15 @@ from pathlib import Path
 import numpy as np
 import sqlite_vec
 
-from .typen import Abschnitt, DateiEintrag, DateiInfo, IndexAbschnitt
+from .typen import (
+    Abschnitt,
+    Benutzer,
+    DateiEintrag,
+    DateiInfo,
+    IndexAbschnitt,
+    Rechtestand,
+    Verzeichniskonto,
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (schluessel TEXT PRIMARY KEY, wert TEXT);
@@ -37,6 +46,24 @@ CREATE TABLE IF NOT EXISTS abschnitte (
     seite INTEGER, position INTEGER, text TEXT
 );
 CREATE INDEX IF NOT EXISTS abschnitte_datei ON abschnitte(datei_id);
+-- Windows-Rechte (Phase 3). Viele Dateien teilen sich dieselbe Beschreibung, sie steht
+-- deshalb nur einmal da. `rel_pfad` ist ein Indexpfad, bei Ordnern mit '/' am Ende.
+CREATE TABLE IF NOT EXISTS rechte_beschreibungen (
+    id INTEGER PRIMARY KEY, sha256 TEXT UNIQUE NOT NULL, daten BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pfad_rechte (
+    rel_pfad TEXT PRIMARY KEY,
+    beschreibung_id INTEGER NOT NULL REFERENCES rechte_beschreibungen(id),
+    gelesen REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS freigabe_rechte (
+    kennung TEXT PRIMARY KEY, daten BLOB NOT NULL, gelesen REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS verzeichnis_konten (
+    name TEXT PRIMARY KEY,       -- Anmeldename, klein geschrieben
+    sid TEXT NOT NULL, gruppen TEXT NOT NULL,  -- Gruppen-SIDs als JSON-Liste
+    aktiv INTEGER NOT NULL, gelesen REAL NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS volltext USING fts5(
     text, dateiname, tokenize = "unicode61 remove_diacritics 2"
 );
@@ -365,6 +392,91 @@ class Speicher:
             "WHERE a.id = ?", (abschnitt_id,),
         ).fetchone()
         return (z[0], z[1]) if z else None
+
+    # --- Windows-Rechte (Phase 3) ---------------------------------------------
+    def setze_pfadrechte(self, praefix: str, rechte: dict[str, bytes], gelesen: float) -> dict:
+        """Ersetzt die gespeicherten Rechte aller Pfade unter `praefix` durch `rechte`
+        (Indexpfad -> Sicherheitsbeschreibung, Ordner mit '/' am Ende).
+
+        Pfade, die nicht mehr vorkommen, verlieren ihre Rechte und sind damit für
+        niemanden mehr lesbar. Liefert Zahlen zum Abgleich."""
+        vorher = {z[0]: z[1] for z in self.db.execute(
+            "SELECT p.rel_pfad, b.sha256 FROM pfad_rechte p JOIN rechte_beschreibungen b "
+            "ON b.id = p.beschreibung_id WHERE substr(p.rel_pfad, 1, ?) = ?",
+            (len(praefix), praefix))}
+        ids: dict[str, int] = {}
+        geaendert = 0
+        with self.db:
+            for rel_pfad, daten in rechte.items():
+                summe = hashlib.sha256(daten).hexdigest()
+                if summe not in ids:
+                    self.db.execute("INSERT OR IGNORE INTO rechte_beschreibungen(sha256, daten) "
+                                    "VALUES (?, ?)", (summe, daten))
+                    ids[summe] = self.db.execute(
+                        "SELECT id FROM rechte_beschreibungen WHERE sha256 = ?", (summe,)).fetchone()[0]
+                if vorher.get(rel_pfad) != summe:
+                    geaendert += 1
+                self.db.execute(
+                    "INSERT INTO pfad_rechte(rel_pfad, beschreibung_id, gelesen) VALUES (?, ?, ?) "
+                    "ON CONFLICT(rel_pfad) DO UPDATE SET beschreibung_id = excluded.beschreibung_id, "
+                    "gelesen = excluded.gelesen", (rel_pfad, ids[summe], gelesen))
+            weg = [p for p in vorher if p not in rechte]
+            self.db.executemany("DELETE FROM pfad_rechte WHERE rel_pfad = ?", [(p,) for p in weg])
+            self.db.execute("DELETE FROM rechte_beschreibungen WHERE id NOT IN "
+                            "(SELECT beschreibung_id FROM pfad_rechte)")
+        return {"pfade": len(rechte), "geaendert": geaendert, "entfernt": len(weg),
+                "verschiedene": len(ids)}
+
+    def pfadrechte(self, rel_pfade: list[str]) -> dict[str, Rechtestand]:
+        """Gespeicherte Rechte je Indexpfad. Pfade ohne Eintrag fehlen im Ergebnis."""
+        ergebnis: dict[str, Rechtestand] = {}
+        try:
+            for ab in range(0, len(rel_pfade), 500):
+                teil = rel_pfade[ab:ab + 500]
+                marken = ",".join("?" * len(teil))
+                for z in self.db.execute(
+                        "SELECT p.rel_pfad, b.sha256, b.daten, p.gelesen FROM pfad_rechte p "
+                        "JOIN rechte_beschreibungen b ON b.id = p.beschreibung_id "
+                        f"WHERE p.rel_pfad IN ({marken})", teil):
+                    ergebnis[z[0]] = Rechtestand(z[1], bytes(z[2]), z[3])
+        except sqlite3.OperationalError:  # älterer Index ohne Rechtetabellen
+            return {}
+        return ergebnis
+
+    def setze_freigaberechte(self, kennung: str, daten: bytes, gelesen: float) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO freigabe_rechte(kennung, daten, gelesen) "
+                            "VALUES (?, ?, ?)", (kennung, daten, gelesen))
+
+    def freigaberechte(self, kennung: str) -> Rechtestand | None:
+        try:
+            z = self.db.execute("SELECT daten, gelesen FROM freigabe_rechte WHERE kennung = ?",
+                                (kennung,)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        if z is None:
+            return None
+        daten = bytes(z[0])
+        return Rechtestand(hashlib.sha256(daten).hexdigest(), daten, z[1])
+
+    def setze_verzeichniskonto(self, benutzer: Benutzer, aktiv: bool, gelesen: float) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO verzeichnis_konten(name, sid, gruppen, aktiv, gelesen) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (benutzer.name.lower(), benutzer.sid, json.dumps(sorted(benutzer.gruppen)),
+                 int(aktiv), gelesen))
+
+    def verzeichniskonto(self, name: str) -> Verzeichniskonto | None:
+        try:
+            z = self.db.execute("SELECT name, sid, gruppen, aktiv, gelesen FROM verzeichnis_konten "
+                                "WHERE name = ?", (name.lower(),)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        if z is None:
+            return None
+        benutzer = Benutzer(name=z[0], gruppen=tuple(json.loads(z[2])), herkunft="domaene", sid=z[1])
+        return Verzeichniskonto(benutzer, bool(z[3]), z[4])
 
     def schliessen(self) -> None:
         self.db.close()
