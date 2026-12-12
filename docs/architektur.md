@@ -64,7 +64,7 @@ gemeinsamen Datentypen und `netzsperre.py` setzt die Netzwerkregel durch.
 - **Rechte werden gespeichert, aber noch nicht geprüft.** Phase 0 legt Unix-Rechte und Besitzer
   ab. Für Windows-Rechte und Gruppen gibt es einen Machbarkeitstest mit Prototyp
   (`docs/rechtepruefung.md`): Die Prüfung aus gespeicherten Zugriffslisten ist gegen Samba bestätigt,
-  Abgleich und Anmeldung im Dienst fehlen noch.
+  der Abgleich läuft als `docnode rechte-abgleich`. Anmeldung und Einbau in den Dienst fehlen noch.
 
 ## Bekannte Grenzen
 
@@ -173,6 +173,9 @@ Dateirechte der Domäne geprüft werden. Einzelheiten, Anleitung und Ausblick in
 | `auskunft.py` | Lesender Zugang zum Index für Abfragen von außen, je Abfrage mit Benutzer. |
 | `rechte.py` | Wer darf welche Datei lesen. Heute Freigabe je Quellordner. |
 | `protokoll.py` | Je Abfrage eine Zeile: Zeit, Benutzer, Frage, gelieferte Dateien. |
+| `acl.py` | Windows-Sicherheitsbeschreibung zerlegen, Zugriffsprüfung nachrechnen. Ohne Netz. |
+| `rechteabgleich.py` | Phase 3, Hauptprozess: Einstellungen lesen, Hilfsprozess starten, Rechte und Konten in den Index übernehmen. Unvollständig gelesene Freigaben behalten den alten Stand. |
+| `rechte_leser.py` | Hilfsprozess des Abgleichs, der einzige Teil mit Verbindung ins Firmennetz. Sperrt sich selbst auf die eingetragenen Server. Benutzt `smb_rechte.py` (Rechte über SMB) und `verzeichnis_ldap.py` (Konten und Gruppen über LDAPS). |
 
 ## Phase 2: Klassifizierungsbericht
 
