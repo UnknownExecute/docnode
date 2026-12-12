@@ -55,3 +55,24 @@ class Protokoll:
             return []
         with open(self.pfad, encoding="utf-8") as datei:
             return [json.loads(zeile) for zeile in datei if zeile.strip()]
+
+    def lies_letzte(self, anzahl: int = 200, *, benutzer: str | None = None) -> list[dict]:
+        """Die jüngsten Einträge, neueste zuerst. Kaputte Zeilen werden übersprungen."""
+        if self.pfad is None or not self.pfad.exists():
+            return []
+        gesucht = benutzer.strip().lower() if benutzer else None
+        treffer: list[dict] = []
+        with self._sperre, open(self.pfad, encoding="utf-8") as datei:
+            for zeile in datei:
+                try:
+                    eintrag = json.loads(zeile)
+                except ValueError:
+                    continue
+                if not isinstance(eintrag, dict):
+                    continue
+                if gesucht and str(eintrag.get("benutzer", "")).lower() != gesucht:
+                    continue
+                treffer.append(eintrag)
+                if len(treffer) > 4 * anzahl:
+                    del treffer[:-anzahl]
+        return treffer[-anzahl:][::-1]

@@ -317,6 +317,34 @@ def erzeuge_app(
                            "abgleich": rechtetakt.stand() if rechtetakt is not None else None}
         return alles
 
+    # --- Verwaltung im Firmenbetrieb (nur Verwalter, das prüft die Sitzungsschicht) ---
+
+    def _nur_firmenbetrieb() -> None:
+        if zugang is None:
+            raise Fehler(404, "Das gibt es nur im Firmenbetrieb.")
+
+    @app.get("/api/verwaltung/rechte")
+    def verwaltung_rechte():
+        _nur_firmenbetrieb()
+        return {**dienst.rechtestand_je_ordner(),
+                "abgleich": rechtetakt.stand() if rechtetakt is not None else None,
+                "abgleich_minuten": zugang.angaben.abgleich_minuten,
+                "hoechstalter_stunden": zugang.angaben.hoechstalter_stunden}
+
+    @app.post("/api/verwaltung/rechteabgleich", status_code=202)
+    def verwaltung_rechteabgleich():
+        _nur_firmenbetrieb()
+        if rechtetakt is None or not rechtetakt.jetzt():
+            raise Fehler(409, "Der Rechteabgleich läuft gerade oder ist abgeschaltet.")
+        return {"gestartet": True}
+
+    @app.get("/api/verwaltung/protokoll")
+    def verwaltung_protokoll(anzahl: int = 200, benutzer: str | None = None):
+        _nur_firmenbetrieb()
+        if not 1 <= anzahl <= 2000:
+            raise Fehler(400, "anzahl muss zwischen 1 und 2000 liegen.")
+        return {"eintraege": zugang.protokoll.lies_letzte(anzahl, benutzer=benutzer)}
+
     @app.get("/api/ordner")
     def ordner_liste():
         return dienst.ordner_liste()

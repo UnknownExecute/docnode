@@ -277,3 +277,87 @@ def test_rechtetakt_laeuft_und_merkt_fehler(tmp_path: Path):
     assert not takt.einmal().in_ordnung                    # der Dienst läuft weiter, der Fehler steht im Stand
     assert "Server weg" in takt.stand()["fehler"][0]
     assert laeufe == ["geheim", "geheim"]
+
+
+# --- Verwaltung ----------------------------------------------------------------
+
+def test_verwaltung_nur_fuer_verwalter(lage: Lage):
+    for weg in ("/api/verwaltung/rechte", "/api/verwaltung/protokoll"):
+        assert lage.client().get(weg).status_code == 401
+        assert lage.client("dora").get(weg).status_code == 403
+        assert lage.client("vera").get(weg).status_code == 200
+    assert lage.client("dora").post("/api/verwaltung/rechteabgleich", json={}).status_code == 403
+
+
+def test_verwaltung_zeigt_rechtestand_je_ordner(lage: Lage):
+    daten = lage.client("vera").get("/api/verwaltung/rechte").json()
+    ordner = {o["kennung"]: o for o in daten["ordner"]}
+    assert ordner["korpus"]["dateien"] > 0
+    assert ordner["korpus"]["dateien_mit_rechten"] == ordner["korpus"]["dateien"]
+    assert ordner["korpus"]["gelesen"] and ordner["korpus"]["freigaberechte"]
+    assert daten["konten"]["aktiv"] >= 2
+    assert daten["abgleich"] is None and daten["hoechstalter_stunden"] == 0
+
+
+def test_verwaltung_liest_das_protokoll(lage: Lage):
+    lage.client("dora").get("/api/suche", params={"q": "Mietvertrag", "modus": "volltext"})
+    lage.client().post("/api/anmeldung", json={"name": "clara", "kennwort": "geraten-4711"})
+    vera = lage.client("vera")
+    eintraege = vera.get("/api/verwaltung/protokoll").json()["eintraege"]
+    assert eintraege[0]["werkzeug"] == "anmeldung" and eintraege[0]["benutzer"] == "vera"   # neueste zuerst
+    assert any(e["werkzeug"] == "suche" and e["frage"] == "Mietvertrag" for e in eintraege)
+    assert any(e.get("abgelehnt") for e in eintraege)
+    assert "geraten-4711" not in vera.get("/api/verwaltung/protokoll").text                     # kein Kennwort
+    nur_dora = vera.get("/api/verwaltung/protokoll", params={"benutzer": "DORA"}).json()["eintraege"]
+    assert nur_dora and {e["benutzer"] for e in nur_dora} == {"dora"}
+    assert len(vera.get("/api/verwaltung/protokoll", params={"anzahl": 1}).json()["eintraege"]) == 1
+    assert vera.get("/api/verwaltung/protokoll", params={"anzahl": 0}).status_code == 400
+
+
+def test_protokoll_ueberspringt_kaputte_zeilen(tmp_path: Path):
+    protokoll = Protokoll(tmp_path / "p.jsonl")
+    protokoll.schreibe(KONTEN["dora"], "suche", frage="a")
+    with open(protokoll.pfad, "a", encoding="utf-8") as datei:
+        datei.write("{kaputt\n[1]\n")
+    protokoll.schreibe(KONTEN["dora"], "suche", frage="b")
+    assert [e["frage"] for e in protokoll.lies_letzte(5)] == ["b", "a"]
+
+
+def test_rechteabgleich_auf_knopfdruck(dienst_index: Path, tmp_path: Path):
+    import threading
+    laeufe, fertig = [], threading.Event()
+
+    def abgleich(speicher, auftrag, kennwort):
+        laeufe.append(1)
+        if len(laeufe) == 2:
+            fertig.set()
+        return Abgleichsergebnis(konten=1)
+
+    takt = rechteabgleich.Rechtetakt(dienst_index, None, "x", 60, abgleich=abgleich)
+    assert not takt.jetzt()                                  # läuft noch nicht
+    schreibe_windows_rechte(dienst_index)
+    lage = Lage(dienst_index, tmp_path)
+    lage.app = erzeuge_app(lage.dienst, port=ANGABEN.port, zugang=lage.zugang, rechtetakt=takt)
+    takt.starten()
+    try:
+        vera = lage.client("vera")
+        for _ in range(100):
+            if takt.stand()["zeit"]:
+                break
+            threading.Event().wait(0.05)
+        assert vera.post("/api/verwaltung/rechteabgleich", json={}).status_code == 202
+        assert fertig.wait(5)
+        assert vera.get("/api/verwaltung/rechte").json()["abgleich"]["konten"] == 1
+    finally:
+        takt.stoppen()
+        lage.zugang.schliessen()
+        lage.dienst.stoppen()
+
+
+def test_verwaltung_gibt_es_am_einzelplatz_nicht(dienst_index: Path):
+    dienst = Dienst(dienst_index, einbetter_name="hash", mit_ocr=False, ueberwachung=False, abgleich_sekunden=3600)
+    try:
+        client = TestClient(erzeuge_app(dienst, port=8765), base_url="http://127.0.0.1:8765")
+        assert client.get("/api/verwaltung/protokoll").status_code == 404
+    finally:
+        dienst.stoppen()

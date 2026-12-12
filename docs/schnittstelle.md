@@ -41,6 +41,14 @@ Datei sind nach den Windows-Rechten des Benutzers gefiltert, Unlesbares gibt 404
   zu vielen Fehlversuchen, 503 wenn das Verzeichnis nicht erreichbar ist.
 - `POST /api/abmeldung`: beendet die Sitzung (204).
 - `GET /api/stand` trägt für Verwalter zusätzlich `rechte` (Stand des Rechteabgleichs).
+- `GET /api/verwaltung/rechte` (nur Verwalter): `{"ordner": [{"kennung", "dateien",
+  "dateien_mit_rechten", "pfade", "gelesen", "freigaberechte"}], "konten": {"aktiv", "gesperrt"},
+  "abgleich": {"zeit", "fehler", "konten", "laeuft"} oder null, "abgleich_minuten", "hoechstalter_stunden"}`.
+- `POST /api/verwaltung/rechteabgleich` (nur Verwalter): zieht den nächsten Abgleich vor (202).
+  409, wenn er schon läuft oder abgeschaltet ist.
+- `GET /api/verwaltung/protokoll?anzahl=200&benutzer=` (nur Verwalter): `{"eintraege": [...]}`,
+  neueste zuerst, höchstens 2000.
+- Am Einzelplatz geben die Routen unter `/api/verwaltung/` 404.
 
 ## GET /api/stand
 
