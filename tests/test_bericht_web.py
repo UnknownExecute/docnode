@@ -58,7 +58,7 @@ def test_ueberblick_und_dokumente(lage):
     assert alle["gesamt"] == 7
     akte = next(d for d in alle["dokumente"] if d["name"] == "akte.txt")
     assert akte["vorschlag"] == "streng_vertraulich" and akte["kennzeichnung"] == "vertraulich"
-    assert {f["art"] for f in akte["personendaten"]} == {"gesundheit", "geburtsdatum"}
+    assert {f["art"] for f in akte["personendaten"]} == {"gesundheit", "geburtsdatum", "name"}
     assert all("1989" not in f["beispiel"] or "•" in f["beispiel"] for f in akte["personendaten"])
 
     def pfade(**parameter):

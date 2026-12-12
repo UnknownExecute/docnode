@@ -43,6 +43,18 @@ def speicher(firma: Path, tmp_path: Path) -> Speicher:
     return sp
 
 
+def test_auswertung_wertet_nur_arten_die_die_erwartung_fuehrt(speicher):
+    from docnode.auswertung_bericht import Erwartung, werte_aus
+
+    def erwartung(arten):
+        return [Erwartung("Personal/vertrag.txt", "streng_vertraulich", frozenset(arten), "", "")]
+
+    ohne = werte_aus(speicher, erwartung({"entgelt", "geburtsdatum", "sozialversicherung", "wohnanschrift"}))
+    assert "name" not in ohne["arten"] and ohne["nicht_gefuehrt"] == ["name"]
+    mit = werte_aus(speicher, erwartung({"name", "entgelt"}))
+    assert mit["arten"]["name"] == {"erwartet": 1, "gefunden": 1, "richtig": 1, "verfehlt": [], "zuviel": []}
+
+
 def zeilen(sp: Speicher) -> dict:
     return {d.pfad: d for d in bericht.erstelle(sp).dokumente}
 
@@ -52,7 +64,8 @@ def test_analyse_ist_fortsetzbar_und_folgt_den_regeln(speicher, firma):
     befunde = {e.rel_pfad: e.befund for e in speicher.inventar()}
     b = befunde["Personal/vertrag.txt"]
     assert b.vorschlag == "streng_vertraulich"
-    assert {f.art for f in b.personendaten} == {"sozialversicherung", "entgelt", "geburtsdatum", "wohnanschrift"}
+    assert {f.art for f in b.personendaten} == {"sozialversicherung", "entgelt", "geburtsdatum", "wohnanschrift",
+                                               "name"}
     assert befunde["Ablage/notiz.txt"].kennzeichnung == "vertraulich"
     assert befunde["Marketing/flyer.txt"].vorschlag == "oeffentlich"
     assert befunde["liesmich.txt"].vorschlag == "intern" and befunde["liesmich.txt"].text_hash is None

@@ -1135,6 +1135,35 @@ a.knopf:hover {
   background: var(--akzent-sanft);
 }
 
+.auswahlleiste {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--akzent);
+  border-radius: 6px;
+  background: var(--flaeche);
+}
+
+.auswahl-kopf,
+.auswahl-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.auswahl-haken {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0 0.5rem 0 0;
+  vertical-align: -0.15rem;
+}
+
 .gruppenliste,
 .dateiliste,
 .personendaten {

@@ -183,11 +183,14 @@ Stufe 2 des Konzepts: Vorschlag einer Klassifizierung je Dokument und Ordner, Er
 personenbezogener Daten, Duplikate und der Export als Bericht. Alles arbeitet auf dem Text, der
 schon im Index steht. Der Quellordner wird dafür nicht gelesen und nie verändert, es gibt keinen
 Netzwerkzugriff. Die Pipeline aus Phase 0 bleibt unverändert, die Analyse ist eine eigene Stufe
-danach. Die Messung steht in `docs/messung_synthetisch_bericht.md`.
+danach. Die Messung steht in `docs/messung_synthetisch_bericht.md`, die unabhängige Messung an
+einem frischen Bestand in `docs/messung_synthetisch_bericht_frisch.md`.
 
 | Modul | Aufgabe |
 | --- | --- |
 | `personendaten.py` | Muster und Stichwörter für personenbezogene Daten, je Art mit Schwere. Beispiele werden unkenntlich gemacht. |
+| `namen.py` | Namen natürlicher Personen an ihrer Schreibweise (Anrede, Titel, Liste von Vornamen, Tabellenspalten). Merkmale von Firmen und Behörden. |
+| `anschriften.py` | Wohnanschriften: Straße, Hausnummer, Postleitzahl und Ort, und davor eine Person statt einer Firma. |
 | `klassifizierung.py` | Stufen und Regeln (JSON in den Metadaten des Index), Vorschlag aus Regeln, Kennzeichnung im Dokument, Vergleich mit bestätigten Dokumenten. |
 | `duplikate.py` | Gleiche Datei (SHA-256), gleicher Text (Prüfsumme des vereinheitlichten Textes), ähnlicher Text (MinHash über Folgen von vier Wörtern). |
 | `analyse.py` | Je Datei einen `Befund` berechnen und speichern. Fortsetzbar. |

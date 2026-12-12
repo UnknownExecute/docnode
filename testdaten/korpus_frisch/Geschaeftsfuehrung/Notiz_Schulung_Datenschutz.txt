@@ -1,0 +1,27 @@
+Mitschrift Schulung Datenschutz, 23.09.2026, 13.30-15.00 Uhr, Besprechungsraum
+(für alle, die nicht dabei waren - bitte lesen)
+
+1. Was sind personenbezogene Daten?
+Alles, was sich auf einen bestimmten Menschen bezieht: Name, Wohnanschrift, Telefonnummer, Geburtsdatum, Bankverbindung, aber auch ein Foto von der Baustelle, auf dem der Kunde zu sehen ist. Firmenanschriften gehören nicht dazu, der Ansprechpartner bei der Firma aber schon.
+
+2. Besonders heikle Daten
+Gesundheit (Krankmeldungen, Atteste, Schwerbehinderung), Religion (steht wegen der Kirchensteuer auf der Lohnabrechnung), Gewerkschaft, dazu alles rund um Lohn und Gehalt. Solche Unterlagen gehören nur ins Personalbüro und in den verschlossenen Schrank. Nicht auf den Kopierer legen und vergessen!
+
+3. Typische Fehler bei uns
+- Lieferschein mit Kundenadresse liegt offen im Bus
+- Kundenliste als Excel per Mail an die private Adresse geschickt, um daheim weiterzuarbeiten
+- Passwort klebt am Bildschirm
+- Lebenslauf eines Bewerbers bleibt nach dem Gespräch im Besprechungsraum liegen
+- Fotos von Kundenwohnungen in der privaten Chatgruppe
+
+4. Was tun?
+- Kundendaten nur im Laufwerk Kunden speichern, nicht auf dem Desktop
+- Unterlagen mit Namen und Adressen in die blaue Tonne (wird geschreddert), nicht ins Altpapier
+- Passwörter nur im Passwortprogramm, nie in einer Textdatei oder Tabelle
+- Wer eine Krankmeldung bekommt, gibt sie ungelesen ans Personalbüro weiter
+- Bei Verlust von Handy, Laptop oder Ordner sofort die Geschäftsführung anrufen, auch am Wochenende. Eine Datenpanne muss innerhalb von 72 Stunden gemeldet werden.
+
+5. Fragen aus der Runde
+Dürfen wir Geburtstage im Kalender eintragen? Ja, wenn die Person einverstanden ist. Dürfen Monteure die Telefonnummer des Kunden im Diensthandy haben? Ja, das gehört zum Auftrag. Nach Abschluss wieder löschen.
+
+Unterlagen der Referentin liegen im Laufwerk Allgemein unter Schulungen. Wiederholung im November.

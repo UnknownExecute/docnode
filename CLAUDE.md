@@ -88,6 +88,9 @@ docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichn
 # Messung des Berichts: beide Bestände als ein Ordner, Erwartung in testdaten/einstufung.csv
 docnode indexieren testdaten --db index/bericht.db
 docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer Korpus"
+# Unabhängige Messung am frischen Bestand (testdaten/korpus_frisch, steckt im selben Index)
+docnode bericht-auswerten --db index/bericht.db --erwartung testdaten/einstufung_frisch.csv \
+  --kennzeichnung "synthetischer Korpus, frischer Bestand"
 ```
 
 ## Hinweise
@@ -113,6 +116,12 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   laufen lassen und mit `docs/messung_synthetisch_bericht.md` vergleichen. `testdaten/korpus`
   bleibt die Messlatte der Suche und wird dafür nicht verändert. Der Bericht trägt keine
   Klartextwerte personenbezogener Daten und landet nie im Quellordner.
+- Namen (`namen.py`) und Wohnanschriften (`anschriften.py`) gehören zur Erkennung in `personendaten.py`,
+  für sie gilt dasselbe (`ANALYSE_VERSION`, Messung). Ein Name allein hebt die Stufe nicht.
+  `testdaten/korpus_frisch` (Erwartung `testdaten/einstufung_frisch.csv`) hat ein Agent geschrieben,
+  der die Erkennung nicht kannte. An diesen Dokumenten wurde schon einmal nachgebessert. Für eine
+  wieder unabhängige Zahl einen neuen Bestand schreiben lassen (Vorgehen in
+  `docs/messung_synthetisch_bericht_frisch.md`) und die Zahl des ersten Laufs getrennt nennen.
 - Lenkung: Je Dokument Vertraulichkeit (= bestätigte Stufe), Freigabe und Prüfdatum. Freigabe und
   Prüfdatum stehen in `lenkung` (nur anfügen, `lenkung.py`). Angaben aus einem anderen Programm
   kommen nur über `lenkung.importiere` herein und tragen dessen Namen als `herkunft`. Eine feste

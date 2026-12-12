@@ -2,7 +2,8 @@
 
 Gesucht wird nach Mustern (IBAN, Sozialversicherungsnummer, Geburtsdatum …) und
 nach Stichwörtern für besondere Kategorien nach Art. 9 DSGVO. Das Ergebnis ist ein
-Hinweis für den Bericht, kein Beweis: Namen erkennt dieses Modul nicht, und ein
+Hinweis für den Bericht, kein Beweis: Namen (`namen.py`) und Wohnanschriften
+(`anschriften.py`) werden an ihrer Schreibweise erkannt, nicht verstanden, und ein
 Stichwort wie „Krankenstand“ sagt nicht, dass wirklich Gesundheitsdaten im
 Dokument stehen. Beispiele werden unkenntlich gemacht, damit der Bericht selbst
 keine personenbezogenen Daten weiterträgt.
@@ -13,6 +14,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from . import anschriften, namen
 from .typen import Personenfund, Seite
 
 # Schwere je Art. 'besonders' sind besondere Kategorien (Art. 9 DSGVO).
@@ -29,6 +31,7 @@ ARTEN: dict[str, tuple[str, str]] = {
     "iban": ("Bankverbindung (IBAN)", "normal"),
     "email": ("E-Mail-Adresse", "normal"),
     "telefon": ("Telefonnummer", "normal"),
+    "name": ("Name einer Person", "normal"),
 }
 SCHWEREN = ("besonders", "hoch", "normal")
 
@@ -82,10 +85,6 @@ _MUSTER: dict[str, list[re.Pattern]] = {
         re.compile(r"((?:" + _BETRAG + r")\s?" + _WAEHRUNG + r"\s(?:brutto|netto)\s(?:im Monat|monatlich|"
                    r"pro Monat|im Jahr|jährlich|pro Stunde))", re.IGNORECASE),
     ],
-    "wohnanschrift": [
-        re.compile(r"(?:wohnhaft|Wohnadresse|Wohnanschrift|Privatadresse|Privatanschrift|Wohnsitz)"
-                   r"(?:\sin)?\s*:?\s*([^\n]{8,70})", re.IGNORECASE),
-    ],
     "zugangsdaten": [
         re.compile(r"(?:Passwort|Kennwort|Password|Passphrase|PIN|PUK|WLAN-Schlüssel)\s*[:=]\s*(\S{4,})",
                    re.IGNORECASE),
@@ -122,6 +121,14 @@ _SPALTE = {
 # Deutsche Versicherungsnummer nach dem Stichwort, auch wenn die OCR aus dem Buchstaben eine Ziffer macht
 _RVNR_NACH_WORT = re.compile(r"(?:Versicherungsnummer|Rentenversicherungsnummer|RVNR|SV-?Nummer)\s*:?\s*"
                              r"(\d{2} ?\d{6} ?[A-Z0-9] ?\d{3})(?!\w)", re.IGNORECASE)
+_ENTGELT_BELEG = re.compile(r"(?<!\w)(Lohnabrechnung|Gehaltsabrechnung|Entgeltabrechnung|Lohnzettel|Lohn-\s?(?:und|/)\s?"
+                            r"Gehaltsabrechnung|Bezügemitteilung|Lohnsteuerbescheinigung|Gehaltsliste|Lohnliste|"
+                            r"Lohnkonto|Entgelt\sbrutto|Bruttoarbeitslohn|Bruttobezug|Gesamtbrutto|Auszahlungsbetrag)",
+                            re.IGNORECASE)
+_BETRAG_MIT_CENT = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?!\d)")
+_STEUER_SPALTE = re.compile(r"Steuer-?ID|Steuer-?Identifikationsnummer|Steueridentifikationsnummer|(?<!\w)IdNr",
+                            re.IGNORECASE)
+_STEUER_ID_FREI = re.compile(r"(?<![\w.,/-])([1-9]\d ?\d{3} ?\d{3} ?\d{3})(?![\w]|[.,/-]\d)")
 _DATUM_FREI = re.compile(r"(?<!\d)(\d{1,2})\.\s?(\d{1,2})\.\s?((?:19|20)\d{2})(?!\d)")
 
 _IBAN_LAENGE = {"AT": 20, "DE": 22, "CH": 21, "LI": 21, "IT": 27, "FR": 27, "NL": 18, "BE": 16,
@@ -170,6 +177,8 @@ def unkenntlich(wert: str) -> str:
 
 
 def _schluessel(art: str, wert: str) -> str:
+    if art == "name":
+        return namen.schluessel(wert)
     if art in ("iban", "sozialversicherung", "telefon", "steuer_id", "ausweis"):
         return re.sub(r"[^0-9A-Za-z+]", "", wert).upper()
     return " ".join(wert.casefold().split())
@@ -178,6 +187,7 @@ def _schluessel(art: str, wert: str) -> str:
 def _funde_auf_seite(text: str, heute: date) -> list[tuple[str, str]]:
     """(Art, Wert) für alles, was auf dieser Seite gefunden wurde."""
     funde: list[tuple[str, str]] = []
+    text = namen.verbinde_zeilen(text)
     for art, muster_liste in _MUSTER.items():
         for muster in muster_liste:
             for fund in muster.finditer(text):
@@ -199,6 +209,15 @@ def _funde_auf_seite(text: str, heute: date) -> list[tuple[str, str]]:
             jahr = int(fund.group(3))
             if 1920 <= jahr <= heute.year - 14 and _schluessel("geburtsdatum", fund.group(0)) not in schon:
                 funde.append(("geburtsdatum", fund.group(0)))
+    # Lohn- und Gehaltsabrechnungen nennen die Beträge ohne Währung in Spalten.
+    if not any(a == "entgelt" for a, _ in funde):
+        beleg = _ENTGELT_BELEG.search(text)
+        if beleg and _BETRAG_MIT_CENT.search(text):
+            funde.append(("entgelt", f"Spalte „{beleg.group(1)}“"))
+    # Listen mit einer Spalte „Steuer-ID“: elf Ziffern, die erste keine Null
+    if _STEUER_SPALTE.search(text) and not any(a == "steuer_id" for a, _ in funde):
+        for fund in _STEUER_ID_FREI.finditer(text):
+            funde.append(("steuer_id", fund.group(1)))
     for fund in _RVNR_NACH_WORT.finditer(text):
         funde.append(("sozialversicherung", fund.group(1)))
     for art, muster in _SPALTE.items():
@@ -208,6 +227,8 @@ def _funde_auf_seite(text: str, heute: date) -> list[tuple[str, str]]:
     for art, muster in _STICHWORT.items():
         for fund in muster.finditer(text):
             funde.append((art, fund.group(1)))
+    funde.extend(("wohnanschrift", wert) for wert in anschriften.finde(text))
+    funde.extend(("name", wert) for wert in namen.finde(text))
     return funde
 
 
