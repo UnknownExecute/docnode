@@ -107,13 +107,15 @@ def _pm(menge: float, sekunden: float) -> str:
 
 
 def bericht_text(speicher: Speicher, fragen: list[Frage], ergebnisse: list[Ergebnis],
-                 ziel_top5: float = 0.8) -> str:
+                 ziel_top5: float = 0.8, kennzeichnung: str = "") -> str:
     """Bericht als Markdown (auch im Terminal gut lesbar)."""
     s = speicher.statistik()
     z: list[str] = []
     z.append("# Auswertung docnode Phase 0\n")
     z.append(f"Index: {s['dateien']} Dateien, {s['seiten']} Seiten, {s['abschnitte']} Abschnitte, "
              f"Einbetter: {s['einbetter']}. Fragen: {len(fragen)}.\n")
+    if kennzeichnung:
+        z.append(f"**Datengrundlage: {kennzeichnung}.**\n")
 
     z.append("## Trefferquote (richtiges Dokument unter den ersten N)\n")
     z.append("| Suche | Top 1 | Top 5 | Top 10 | Antwortzeit Median |")

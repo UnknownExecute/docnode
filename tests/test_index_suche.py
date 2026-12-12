@@ -100,6 +100,50 @@ def test_hybrid_fuehrt_beide_listen_zusammen(index):
     assert set(nur_vektor[0].quellen) == {"vektor"}
 
 
+class _FalscherSpeicher:
+    """Feste Ranglisten, damit die Fusion ohne Index geprüft werden kann."""
+
+    dimension = 4
+
+    def __init__(self, volltext: list[int], vektor: list[int], pfade: dict[int, str]):
+        self._volltext, self._vektor, self._pfade = volltext, vektor, pfade
+
+    def volltext_suche(self, anfrage, k):
+        return [(i, 0.0) for i in self._volltext[:k]]
+
+    def vektor_suche(self, vektor, k):
+        return [(i, 0.0) for i in self._vektor[:k]]
+
+    def abschnitte(self, ids):
+        return {i: (self._pfade[i], 1, f"Text {i}") for i in ids}
+
+
+def test_dokumentfusion_gewichtet_vektor_und_zaehlt_je_dokument():
+    einbetter = HashEinbetter(dimension=4)
+    # Abschnitte 1 und 2 gehören zu a.pdf, die Volltextsuche findet nur b.pdf.
+    speicher = _FalscherSpeicher([3], [1, 2, 4], {1: "a.pdf", 2: "a.pdf", 3: "b.pdf", 4: "c.pdf"})
+    t = suche_dokumente(speicher, einbetter, "frage", k=3)
+    assert [x.rel_pfad for x in t] == ["a.pdf", "c.pdf", "b.pdf"]  # Vektor Rang 2 schlägt Volltext Rang 1
+    assert t[0].abschnitt_id == 1 and t[0].punkte == pytest.approx(2 / 61)
+    assert t[1].quellen == {"vektor": 2}  # Rang zählt Dokumente, nicht Abschnitte
+    assert t[2].punkte == pytest.approx(1 / 61)
+    gleich = suche_dokumente(speicher, einbetter, "frage", k=3, gewichte={})
+    assert [x.rel_pfad for x in gleich][:2] == ["a.pdf", "b.pdf"] and gleich[0].punkte == gleich[1].punkte
+
+
+def test_dokumentfusion_schneidet_lange_listen_ab():
+    einbetter = HashEinbetter(dimension=4)
+    pfade = {i: f"d{i:02}.pdf" for i in range(1, 31)}
+    # d20 steht in beiden Listen, aber jeweils erst auf Rang 12 und damit hinter der Fusionstiefe.
+    volltext = list(range(2, 13)) + [20]
+    vektor = [1] + list(range(21, 31)) + [20]
+    t = suche_dokumente(speicher := _FalscherSpeicher(volltext, vektor, pfade), einbetter, "frage", k=5)
+    assert t[0].rel_pfad == "d01.pdf"
+    assert "d20.pdf" not in [x.rel_pfad for x in suche_dokumente(speicher, einbetter, "frage", k=10)]
+    tief = suche_dokumente(speicher, einbetter, "frage", k=5, tiefe=30)
+    assert tief[0].rel_pfad == "d20.pdf"  # ohne Grenze gewinnt das doppelt mittelmäßige Dokument
+
+
 def test_index_merkt_sich_den_einbetter(index, tmp_path: Path):
     speicher, _, _ = index
     with pytest.raises(ValueError, match="neue Indexdatei"):
@@ -155,5 +199,8 @@ def test_kommandozeile_von_anfang_bis_ende(korpus: Path, tmp_path: Path, capsys)
         bericht = tmp_path / "bericht.md"
         assert main(["auswerten", "--fragen", str(fragen), "--db", db, "--bericht", str(bericht)]) == 0
         assert "| hybrid | 100% | 100% | 100% |" in bericht.read_text(encoding="utf-8")
+        assert main(["auswerten", "--fragen", str(fragen), "--db", db, "--bericht", str(bericht),
+                     "--kennzeichnung", "synthetischer Korpus"]) == 0
+        assert "**Datengrundlage: synthetischer Korpus.**" in bericht.read_text(encoding="utf-8")
     finally:
         netzsperre.freigeben()

@@ -38,6 +38,8 @@ def _parser() -> argparse.ArgumentParser:
     a.add_argument("--fragen", default="fragen.csv")
     a.add_argument("--db", default=STANDARD_DB)
     a.add_argument("--bericht", default=None, help="Bericht zusätzlich als Markdown-Datei speichern")
+    a.add_argument("--kennzeichnung", default="",
+                   help='Datengrundlage im Bericht nennen, z. B. "synthetischer Korpus"')
     a.add_argument("--ziel", type=float, default=0.8, help="Zielwert Top 5 (Standard 0.8)")
     return p
 
@@ -123,7 +125,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Keine Fragen in {args.fragen}.", file=sys.stderr)
             return 2
         ergebnisse = werte_aus(speicher, einbetter, fragen)
-        text = bericht_text(speicher, fragen, ergebnisse, ziel_top5=args.ziel)
+        text = bericht_text(speicher, fragen, ergebnisse, ziel_top5=args.ziel,
+                            kennzeichnung=args.kennzeichnung)
         print(text)
         if args.bericht:
             Path(args.bericht).parent.mkdir(parents=True, exist_ok=True)

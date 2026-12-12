@@ -20,7 +20,7 @@ Seiten pro Minute schafft die Verarbeitung ohne Grafikkarte?
 | 3 Abschnitte | `abschnitte.py` | Je Seite Abschnitte bis 1200 Zeichen mit 200 Zeichen Überlappung, geschnitten an Absatz- und Satzgrenzen. |
 | 4 Einbettung | `einbettung.py` | BGE-M3, dichte Vektoren mit 1024 Dimensionen, auf dem Prozessor. |
 | 5 Index | `speicher.py` | SQLite: Tabellen `dateien` und `abschnitte`, Volltext mit FTS5, Vektoren mit sqlite-vec (Kosinus). |
-| 6 Suche | `suche.py` | Volltext (BM25) und Vektorsuche liefern je 60 Kandidaten, zusammengeführt mit Reciprocal Rank Fusion (k = 60). Ausgabe je Dokument die beste Fundstelle mit Seite. |
+| 6 Suche | `suche.py` | Volltext (BM25) und Vektorsuche liefern je ihre besten 10 Dokumente, zusammengeführt mit Reciprocal Rank Fusion (k = 60, Vektor doppelt gewichtet). Ausgabe je Dokument die beste Fundstelle mit Seite. |
 | Messen | `auswertung.py` | `fragen.csv` lesen, Trefferquote Top 1/5/10 je Suchart, Durchsatz je Schritt. |
 
 `pipeline.py` verbindet die Schritte, `cli.py` ist die Kommandozeile, `typen.py` enthält die

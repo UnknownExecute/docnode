@@ -11,6 +11,9 @@ from .typen import Treffer
 
 MODI = ("hybrid", "volltext", "vektor")
 RRF_K = 60
+# Dokumentsuche: Gewicht je Teilsuche und wie viele Dokumente je Teilsuche in die Fusion gehen.
+GEWICHTE = {"volltext": 1.0, "vektor": 2.0}
+FUSIONSTIEFE = 10
 
 STOPPWOERTER = frozenset("""
 aber als am an auch auf aus bei bin bis bist da damit dann das dass dem den der des
@@ -82,18 +85,60 @@ def suche_dokumente(
     *,
     k: int = 10,
     modus: str = "hybrid",
+    gewichte: dict[str, float] | None = None,
+    tiefe: int = FUSIONSTIEFE,
 ) -> list[Treffer]:
-    """Wie `suche`, aber je Dokument nur die beste Fundstelle."""
-    treffer = suche(speicher, einbetter, frage, k=k * 8, modus=modus, kandidaten=max(60, k * 8))
-    gesehen: set[str] = set()
-    ergebnis: list[Treffer] = []
-    for t in treffer:
-        if t.rel_pfad in gesehen:
-            continue
-        gesehen.add(t.rel_pfad)
-        ergebnis.append(t)
-        if len(ergebnis) == k:
-            break
+    """Die besten k Dokumente, je Dokument mit seiner besten Fundstelle.
+
+    Anders als `suche` wird hier auf Dokumentebene zusammengeführt: Jede Teilsuche
+    liefert zuerst ihre besten `tiefe` Dokumente, erst dann kommt die Rangfusion.
+    Die Vektorsuche zählt dabei stärker (`GEWICHTE`). Grund: Die Volltextsuche
+    verknüpft die Wörter mit ODER und liefert deshalb fast immer irgendetwas.
+    Bei gleichem Gewicht und langen Listen schlägt ein Dokument, das in beiden
+    Listen mittelmäßig steht, den klaren ersten Platz der Vektorsuche
+    (gemessen in docs/messung_synthetisch_bge-m3.md).
+    """
+    if modus not in MODI:
+        raise ValueError(f"Unbekannter Modus: {modus}")
+    gewichte = GEWICHTE if gewichte is None else gewichte
+    tiefe = max(tiefe, k)
+    kandidaten = max(60, tiefe * 8)
+    ids: dict[str, list[int]] = {}
+    if modus in ("hybrid", "volltext"):
+        ids["volltext"] = [i for i, _ in speicher.volltext_suche(fts_anfrage(frage), kandidaten)]
+    if modus in ("hybrid", "vektor") and einbetter is not None and speicher.dimension:
+        vektor = einbetter.einbetten([frage])[0]
+        ids["vektor"] = [i for i, _ in speicher.vektor_suche(vektor, kandidaten)]
+    daten = speicher.abschnitte(sorted({i for liste in ids.values() for i in liste}))
+
+    punkte: dict[str, float] = {}
+    quellen: dict[str, dict[str, int]] = {}
+    fundstelle: dict[str, tuple[float, int]] = {}  # je Dokument: (Beitrag, Abschnitt) der besten Stelle
+    for name, liste in ids.items():
+        gewicht = gewichte.get(name, 1.0)
+        rang = 0
+        gesehen: set[str] = set()
+        for abschnitt_id in liste:
+            if abschnitt_id not in daten:
+                continue
+            pfad = daten[abschnitt_id][0]
+            if pfad in gesehen:
+                continue
+            gesehen.add(pfad)
+            rang += 1
+            beitrag = gewicht / (RRF_K + rang)
+            punkte[pfad] = punkte.get(pfad, 0.0) + beitrag
+            quellen.setdefault(pfad, {})[name] = rang
+            if pfad not in fundstelle or beitrag > fundstelle[pfad][0]:
+                fundstelle[pfad] = (beitrag, abschnitt_id)
+            if rang == tiefe:
+                break
+    beste = sorted(punkte, key=lambda p: (-punkte[p], p))[:k]
+    ergebnis = []
+    for pfad in beste:
+        abschnitt_id = fundstelle[pfad][1]
+        _, seite, text = daten[abschnitt_id]
+        ergebnis.append(Treffer(abschnitt_id, pfad, seite, text, punkte[pfad], quellen[pfad]))
     return ergebnis
 
 
