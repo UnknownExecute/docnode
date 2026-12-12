@@ -144,16 +144,16 @@ Gemessen in der Testumgebung (Loopback, also ohne Netzlaufzeit):
 
 | Vorgang | Zeit |
 | --- | --- |
-| Rechte von 5.051 Pfaden lesen, eine Verbindung | 5,3 s, rund 950 Pfade je Sekunde |
-| Gruppen von 5 Konten aus LDAP lesen, mit Verbindungsaufbau | rund 120 ms |
-| Rechte von 8 Treffern direkt am Server nachlesen | rund 8 ms |
+| Rechte von 5.051 Pfaden lesen, eine Verbindung | rund 5 s, rund 1.000 Pfade je Sekunde |
+| Gruppen von 5 Konten aus LDAP lesen, mit Verbindungsaufbau | rund 100 ms |
+| Rechte von 8 Treffern direkt am Server nachlesen | 7 bis 8 ms |
 
 Beide Arten von Veraltung sind im Test nachgestellt: Nach dem Entfernen aus einer Gruppe und nach
 dem Entzug eines Rechts zeigt der Index den alten Stand, bis der Abgleich läuft. Vorschlag für Phase 3:
 
 1. **Gruppen bei der Anmeldung und danach alle paar Minuten neu lesen.** Eine Abfrage je Konto, billig.
 2. **Rechte regelmäßig abgleichen**, getrennt vom Inhalt. Rechte lesen ist viel billiger als Text und
-   OCR. Bei einer Million Dateien wären das mit einer Verbindung grob 20 Minuten, mit mehreren
+   OCR. Bei einer Million Dateien wären das mit einer Verbindung grob 17 Minuten, mit mehreren
    Verbindungen weniger. Im echten Netz ist mit geringerem Durchsatz zu rechnen, das muss am Pilot
    gemessen werden.
 3. **Treffer vor der Ausgabe am Server nachprüfen** (einstellbar). Die Rechte der höchstens 25 Treffer
