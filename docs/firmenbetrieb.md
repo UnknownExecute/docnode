@@ -38,6 +38,8 @@ Ohne `verwalter` oder `verwalter_gruppen` startet der Dienst nicht. Lauscht er n
 eigenen Rechner, verlangt er ein Zertifikat oder ausdrücklich `ohne_tls = true`, weil sonst
 Kennwörter unverschlüsselt durchs Netz gingen.
 
+Als Container: `docs/docker.md`.
+
 ## Anmeldung
 
 - Der Benutzer gibt Kontoname und Kennwort ein. Geprüft wird durch eine Anmeldung am Verzeichnis

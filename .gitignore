@@ -8,3 +8,5 @@ index/
 # Eigener Testbestand und eigene Fragen bleiben lokal
 /korpus/
 /fragen.csv
+# Einstellungen, Zertifikate und Kennwort des Docker-Pakets bleiben lokal
+/paket/einstellungen/
