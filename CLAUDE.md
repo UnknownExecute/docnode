@@ -3,7 +3,8 @@
 Lokale Dokumentensuche für KMU. Stand: Phase 2 (Klassifizierungsbericht) auf Phase 1 (lokaler
 Dienst mit Web-Oberfläche für den Einzelplatz) und der Pipeline aus Phase 0. Umfang und Aufbau
 stehen in `docs/architektur.md`, die HTTP-Schnittstelle in `docs/schnittstelle.md`, die
-Claude-Anbindung in `docs/claude_anbindung.md`, der Machbarkeitstest zur Rechteprüfung für
+Claude-Anbindung in `docs/claude_anbindung.md`, der Assistent mit Quellenangabe (Stufe 4) in
+`docs/assistent.md`, der Machbarkeitstest zur Rechteprüfung für
 Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
 
 ## Feste Regeln
@@ -27,6 +28,11 @@ Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
    Die Claude-Anbindung (`docnode mcp`) ist kein Netzwerkzugriff von docnode, der Prozess bleibt
    gesperrt. Aber ihre Antworten gehen über Claude an Anthropic. Sie startet deshalb nur mit
    `--an-claude-freigeben`, ist kein Teil des Dienstes und öffnet den Index nur lesend.
+   Der Assistent (`--assistent`, `docnode fragen`) ist standardmäßig aus. Mit `lokal` spricht er
+   nur mit einem Modellserver auf Loopback. Mit `claude` (nur mit `--an-claude-freigeben`) bleibt
+   der Hauptprozess gesperrt: Nur der Hilfsprozess `antwort_claude.py` spricht mit der
+   Anthropic-API und bekommt nur Fundstellen aus Dokumenten, deren bestätigte Stufe in
+   `--cloud-stufen` steht.
    Dritte Ausnahme (entschieden 12.12.2026): `docnode rechte-abgleich` liest Windows-Rechte vom
    Dateiserver (SMB) und Konten aus dem Verzeichnis (LDAPS). Auch hier bleibt der Hauptprozess
    gesperrt. Nur der Hilfsprozess `rechte_leser.py` baut Verbindungen auf, und er sperrt sich selbst
@@ -69,6 +75,13 @@ cd oberflaeche && npm test                  # Tests der Oberfläche
 # Claude-Anbindung (MCP über stdin/stdout, standardmäßig aus; Anleitung in docs/claude_anbindung.md)
 docnode mcp --db index/dienst.db --an-claude-freigeben [--ordner KENNUNG]
 
+# Assistent mit Quellenangabe (standardmäßig aus; Anleitung in docs/assistent.md)
+docnode dienst --ordner testdaten/korpus --assistent lokal --sprachmodell-adresse http://127.0.0.1:8080/v1
+docnode fragen "Wie lange ist die Kündigungsfrist?" --db index/docnode.db --sprachmodell-name <modell>
+docnode dienst --ordner /pfad --assistent claude --an-claude-freigeben --cloud-stufen "öffentlich,intern"
+docnode assistent-auswerten --fragen testdaten/fragen.csv --db index/synth.db --art umschrieben \
+    --sprachmodell-adresse http://127.0.0.1:8080/v1 --kennzeichnung "synthetischer Korpus"
+
 # Klassifizierungsbericht (liest und schreibt nur den Index)
 docnode bericht --db index/docnode.db --ausgabe bericht.html    # auch .xlsx, .csv, .md
 docnode einstufen Personal "streng vertraulich" --als-ordner    # Entscheidung eines Menschen
@@ -107,6 +120,14 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   durch `auskunft.py`, die `Rechtepruefung` (`rechte.py`) und das Protokoll. Neue Wege von außen
   an den Index (HTTP mit Anmeldung, weitere Werkzeuge) gehen ebenfalls über `Auskunft`, nie direkt
   an `Speicher`. Auf der Standardausgabe von `docnode mcp` darf nur das Protokoll stehen.
+- Assistent (Stufe 4): `assistent.py` kennt weder Index noch Netz. Die Fundstellen holt der Aufrufer
+  und filtert sie vorher nach den Rechten des Benutzers (`Auskunft.frage`, `Dienst.frage` mit
+  `zugang.filter`). Quellen der Antwort kommen aus dem Index, nie aus dem Text des Modells. Ein
+  Cloud-Modell bekommt nur, was `einstufung.fuer_cloud_frei` durchlässt (bestätigte Stufe, im
+  Zweifel nein). Die Tests in `tests/test_assistent.py` laufen ohne Modell und ohne Schlüssel
+  gegen Ersatzserver auf 127.0.0.1. Nach Änderungen an Anweisung, Auswahl der Fundstellen oder
+  Belegprüfung `docnode assistent-auswerten` mit einem lokalen Modell laufen lassen und mit
+  `docs/messung_synthetisch_assistent.md` vergleichen. Mit Claude ist nichts davon echt gelaufen.
 - Bericht (Phase 2): Die Software schlägt nur vor (`befunde`, abgeleitet), gültig ist, was ein
   Mensch bestätigt (`einstufungen`, wird nur angefügt). Nach Änderungen an `personendaten.py`,
   `klassifizierung.py` oder `duplikate.py` `ANALYSE_VERSION` erhöhen, `docnode bericht-auswerten`

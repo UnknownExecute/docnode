@@ -30,7 +30,7 @@ class Protokoll:
 
     def schreibe(self, benutzer: Benutzer, werkzeug: str, *, frage: str | None = None,
                  dateien: list[str] | None = None, zeichen: int = 0,
-                 abgelehnt: str | None = None) -> None:
+                 abgelehnt: str | None = None, sprachmodell: str | None = None) -> None:
         if self.pfad is None:
             return
         eintrag = {
@@ -44,6 +44,8 @@ class Protokoll:
         }
         if abgelehnt:
             eintrag["abgelehnt"] = abgelehnt
+        if sprachmodell:  # Assistent: an dieses Modell gingen Frage und Fundstellen
+            eintrag["sprachmodell"] = sprachmodell
         zeile = json.dumps(eintrag, ensure_ascii=False)
         with self._sperre:
             self.pfad.parent.mkdir(parents=True, exist_ok=True)

@@ -2,7 +2,7 @@
 // unter jeder Adresse läuft, unter der der Dienst sie ausliefert.
 
 import type {
-  Ich, Protokolleintrag, Rechteverwaltung,
+  Assistentantwort, Ich, Protokolleintrag, Rechteverwaltung,
   Dateifehler, Dokumentfilter, Dokumentliste, Duplikatgruppe, Klassifizierung,
   KlassifizierungNeu, Lenkungsaenderung, Lenkungseintrag, Modus, Quellordner, Stand, Suchantwort, Ueberblick, Verlaufseintrag,
   Verzeichnisse, Vorschaudaten,
@@ -59,6 +59,9 @@ export const holeStand = (signal?: AbortSignal) => rufe<Stand>("api/stand", { si
 
 export const suche = (frage: string, modus: Modus, signal?: AbortSignal, k = 20) =>
   rufe<Suchantwort>(`api/suche?q=${q(frage)}&modus=${modus}&k=${k}`, { signal });
+
+export const frageAssistent = (frage: string, signal?: AbortSignal) =>
+  rufe<Assistentantwort>("api/frage", { ...schreibend("POST", { frage }), signal });
 
 export function holeVorschau(
   pfad: string,

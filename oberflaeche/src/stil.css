@@ -1479,3 +1479,96 @@ a.knopf:hover {
   border-radius: 6px;
   padding: 0.35rem 0.5rem;
 }
+
+/* --- Assistent: Antwort mit Quellen -------------------------------------- */
+.antwort {
+  margin: 0 0 0.8rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--linie);
+  border-radius: var(--rund);
+  background: var(--flaeche);
+}
+
+.antwort-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.8rem;
+}
+
+.antwort-zusage,
+.antwort-fuss {
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+
+.antwort-fuss {
+  margin: 0.5rem 0 0;
+}
+
+.antwort-text {
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.antwort-text.unbelegt {
+  border-left: 3px solid var(--warnung);
+  padding-left: 0.6rem;
+}
+
+.beleg {
+  display: inline-block;
+  min-width: 1.3rem;
+  margin: 0 0.15rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--akzent);
+  border-radius: 0.7rem;
+  background: var(--akzent-sanft);
+  color: var(--text);
+  font-size: 0.78rem;
+  line-height: 1.25rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.antwort-quellen {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+}
+
+.antwort-quellen button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.5rem;
+  width: 100%;
+  padding: 0.25rem 0.2rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.antwort-quellen button:hover,
+.antwort-quellen button:focus-visible {
+  background: var(--akzent-sanft);
+}
+
+.quelle-name {
+  font-weight: 600;
+}
+
+.quelle-seite,
+.quelle-pfad {
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+
+.antwort .meldung {
+  margin: 0.6rem 0 0;
+}

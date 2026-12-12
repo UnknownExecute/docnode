@@ -61,6 +61,7 @@ Als Container: `docs/docker.md`.
 | | Benutzer | Verwalter |
 | --- | --- | --- |
 | Suche, Vorschau, Datei ansehen | nur nach den eigenen Windows-Rechten (strenge Prüfung) | ebenso nur nach den eigenen Windows-Rechten |
+| Assistent (`/api/frage`, nur wenn eingeschaltet) | Antwort nur aus Fundstellen, die er nach den eigenen Windows-Rechten lesen darf | ebenso |
 | Stand | Platzhalter ohne Zahlen, Ordner und Pfade | vollständig, mit Stand des Rechteabgleichs |
 | Ordner, Fehlerliste, Bericht, Einstufung, Lenkung, Klassifizierung | nein (403) | ja |
 | Datei auf dem Server öffnen (`/api/oeffnen`) | abgeschaltet (404) | abgeschaltet (404) |
