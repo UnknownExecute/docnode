@@ -112,5 +112,51 @@ class Benutzer:
     damit sie nach dessen Dateirechten gefiltert und ihm zugeordnet werden kann."""
 
     name: str
-    gruppen: tuple[str, ...] = ()
-    herkunft: str = "einzelplatz"  # später 'domaene'
+    gruppen: tuple[str, ...] = ()  # im Domänenbetrieb die SIDs aller Gruppen, auch der verschachtelten
+    herkunft: str = "einzelplatz"  # oder 'domaene'
+    sid: str = ""  # eigene SID in der Domäne
+
+    @property
+    def sids(self) -> frozenset[str]:
+        """Alles, womit ein ACL-Eintrag auf diesen Benutzer passen kann."""
+        return frozenset(self.gruppen) | ({self.sid} if self.sid else frozenset())
+
+
+@dataclass(frozen=True)
+class AclEintrag:
+    """Ein Eintrag (ACE) einer Windows-Zugriffsliste."""
+
+    art: int  # 0 = erlauben, 1 = verweigern, andere Werte siehe acl.py
+    schalter: int  # u. a. 0x08 = gilt nur für Kinder, 0x10 = geerbt
+    maske: int  # Rechte als Bitmaske
+    sid: str
+
+
+@dataclass(frozen=True)
+class Sicherheitsbeschreibung:
+    """Besitzer und Zugriffsliste einer Datei, eines Ordners oder einer Freigabe.
+
+    `eintraege is None` heißt: keine Zugriffsliste vorhanden (Windows erlaubt dann
+    alles). Eine leere Liste erlaubt niemandem etwas."""
+
+    besitzer: str
+    eintraege: tuple[AclEintrag, ...] | None
+
+
+@dataclass(frozen=True)
+class Rechtestand:
+    """Gespeicherte Rechte eines Indexpfads: die Beschreibung im Windows-Format,
+    ihre Prüfsumme und der Zeitpunkt, zu dem sie zuletzt gelesen wurde."""
+
+    sha256: str
+    daten: bytes
+    gelesen: float
+
+
+@dataclass(frozen=True)
+class Verzeichniskonto:
+    """Ein Konto aus dem Verzeichnisdienst, wie es der letzte Abgleich gesehen hat."""
+
+    benutzer: Benutzer
+    aktiv: bool
+    gelesen: float

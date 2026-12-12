@@ -125,3 +125,29 @@ def dienst_index(korpus: Path, tmp_path: Path) -> Path:
     finally:
         dienst.stoppen()
     return db
+
+
+def schreibe_windows_rechte(dienst_index: Path) -> None:
+    """Schreibt Rechte in den Index des Dienstes: `korpus` dürfen alle lesen, die Datei
+    `privat/gehalt.txt` nur die Personalabteilung, `privat/handbuch.txt` alle."""
+    from docnode import acl
+    from docnode.speicher import Speicher
+    from docnode.typen import Benutzer
+
+    jeder, personal = "S-1-1-0", "S-1-5-21-1-2-3-1111"
+    nur = lambda sid: acl.baue("S-1-5-32-544", [(acl.ERLAUBEN, 0, 0x1200A9, sid)])  # noqa: E731
+    speicher = Speicher(dienst_index, mehrere_threads=True)
+    for kennung in ("korpus", "privat"):
+        speicher.setze_freigaberechte(kennung, nur(jeder), 1000.0)
+        rechte = {kennung + "/": nur(jeder)}
+        for eintrag in speicher.eintraege_im_bereich(kennung + "/"):
+            teile = eintrag.rel_pfad.split("/")
+            for n in range(1, len(teile)):
+                rechte["/".join(teile[:n]) + "/"] = nur(jeder)
+            rechte[eintrag.rel_pfad] = nur(personal if eintrag.rel_pfad.endswith("gehalt.txt") else jeder)
+        speicher.setze_pfadrechte(kennung + "/", rechte, 1000.0)
+    speicher.setze_verzeichniskonto(Benutzer("clara", (personal, jeder), "domaene", "S-1-5-21-1-2-3-1105"),
+                                    True, 1000.0)
+    speicher.setze_verzeichniskonto(Benutzer("dora", (jeder,), "domaene", "S-1-5-21-1-2-3-1106"),
+                                    True, 1000.0)
+    speicher.schliessen()
