@@ -299,3 +299,30 @@ export interface Ich {
   name: string | null;
   verwalter: boolean;
 }
+
+// --- Verwaltung im Firmenbetrieb ----------------------------------------------
+export interface Rechteordner {
+  kennung: string;
+  dateien: number;
+  dateien_mit_rechten: number;
+  pfade: number;
+  gelesen: number | null; // ältester Stand der Rechte, Unix-Zeit
+  freigaberechte: boolean;
+}
+
+export interface Rechteverwaltung {
+  ordner: Rechteordner[];
+  konten: { aktiv: number; gesperrt: number };
+  abgleich: { zeit: number | null; fehler: string[]; konten: number; laeuft: boolean } | null;
+  abgleich_minuten: number;
+  hoechstalter_stunden: number;
+}
+
+export interface Protokolleintrag {
+  zeit: string; // ISO-Zeit
+  benutzer: string;
+  werkzeug: string;
+  frage: string | null;
+  dateien: string[];
+  abgelehnt?: string;
+}

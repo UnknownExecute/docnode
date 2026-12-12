@@ -136,6 +136,7 @@ class Rechtetakt:
         self._sekunden = minuten * 60
         self._abgleich = abgleich or gleiche_ab
         self._stopp = threading.Event()
+        self._wecker = threading.Event()
         self._faden: threading.Thread | None = None
         self._sperre = threading.Lock()
         self._stand: dict = {"zeit": None, "fehler": [], "freigaben": {}, "konten": 0, "laeuft": False}
@@ -145,8 +146,18 @@ class Rechtetakt:
             self._faden = threading.Thread(target=self._laufe, name="docnode-rechte", daemon=True)
             self._faden.start()
 
+    def jetzt(self) -> bool:
+        """Zieht den nächsten Abgleich vor. Falsch, wenn kein Takt läuft oder schon einer arbeitet."""
+        with self._sperre:
+            if self._faden is None or self._stand["laeuft"]:
+                return False
+            self._stand["laeuft"] = True
+        self._wecker.set()
+        return True
+
     def stoppen(self) -> None:
         self._stopp.set()
+        self._wecker.set()
         if self._faden is not None:
             self._faden.join(timeout=10)
 
@@ -173,8 +184,9 @@ class Rechtetakt:
 
     def _laufe(self) -> None:
         while not self._stopp.is_set():
+            self._wecker.clear()
             self.einmal()
-            self._stopp.wait(self._sekunden)
+            self._wecker.wait(self._sekunden)
 
 
 def lies_kennwort(kennwort_datei: Path | None) -> str:

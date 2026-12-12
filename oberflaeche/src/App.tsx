@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ABGEMELDET, holeStand, meldeAb, suche } from "./api";
 import { Bericht } from "./Bericht";
+import { Verwaltung } from "./Verwaltung";
 import { mehrzahl, statusText } from "./hilfen";
 import { Ordnerlade } from "./Ordnerlade";
 import { Trefferliste } from "./Trefferliste";
@@ -17,11 +18,12 @@ const SUCHARTEN: { modus: Modus; name: string; hilfe: string }[] = [
   { modus: "vektor", name: "Bedeutung", hilfe: "Findet auch anders formulierte Stellen" },
 ];
 
-type Ansicht = "suche" | "bericht";
+type Ansicht = "suche" | "bericht" | "verwaltung";
 
 const ANSICHTEN: { ansicht: Ansicht; name: string; hilfe: string }[] = [
   { ansicht: "suche", name: "Suche", hilfe: "In den Dokumenten suchen" },
   { ansicht: "bericht", name: "Bericht", hilfe: "Klassifizierung, personenbezogene Daten und Duplikate" },
+  { ansicht: "verwaltung", name: "Verwaltung", hilfe: "Stand der Windows-Rechte und Protokoll der Zugriffe" },
 ];
 
 const BEISPIELE = [
@@ -168,7 +170,7 @@ export function App() {
           docnode
         </div>
         <div className="suchart ansichtwahl" role="radiogroup" aria-label="Bereich" hidden={!darfVerwalten}>
-          {ANSICHTEN.map((a) => (
+          {ANSICHTEN.filter((a) => a.ansicht !== "verwaltung" || ich.firmenbetrieb).map((a) => (
             <button
               key={a.ansicht}
               type="button"
@@ -181,7 +183,7 @@ export function App() {
             </button>
           ))}
         </div>
-        {ansicht === "bericht" && <div className="kopf-luecke" />}
+        {ansicht !== "suche" && <div className="kopf-luecke" />}
         <form className="suche" role="search" onSubmit={sucheSofort} hidden={ansicht !== "suche"}>
           <input
             ref={suchfeld}
@@ -259,7 +261,9 @@ export function App() {
       )}
 
       <main className="haupt">
-        {keinOrdner ? (
+        {ansicht === "verwaltung" ? (
+          <Verwaltung />
+        ) : keinOrdner ? (
           <div className="leerzustand">
             <h1>Noch kein Ordner gewählt</h1>
             <p>

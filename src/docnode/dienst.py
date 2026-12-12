@@ -620,6 +620,10 @@ class Dienst:
         with self._db_sperre:
             return self._speicher.rechteuebersicht()
 
+    def rechtestand_je_ordner(self) -> dict:
+        with self._db_sperre:
+            return self._speicher.rechtestand_je_ordner()
+
     def datei_pfad(self, pfad: str) -> Path | None:
         """Der Ort der Originaldatei, aber nur für Dateien, die im Index stehen
         und wirklich im Quellordner liegen. Sonst None."""

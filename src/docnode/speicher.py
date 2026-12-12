@@ -700,6 +700,33 @@ class Speicher:
             return {"pfade": 0, "aeltester": None, "konten": 0}
         return {"pfade": pfade, "aeltester": aeltester, "konten": konten}
 
+    def rechtestand_je_ordner(self) -> dict:
+        """Für die Verwaltung: je Quellordner (Kennung) wie viele Dateien im Index stehen, für wie
+        viele davon Rechte gespeichert sind und von wann sie stammen. Dazu die Zahl der Konten."""
+        ordner: dict[str, dict] = {}
+
+        def eintrag(kennung: str) -> dict:
+            return ordner.setdefault(kennung, {"kennung": kennung, "dateien": 0, "dateien_mit_rechten": 0,
+                                               "pfade": 0, "gelesen": None, "freigaberechte": False})
+        try:
+            for kennung, dateien, mit in self.db.execute(
+                    "SELECT substr(d.rel_pfad, 1, instr(d.rel_pfad, '/') - 1), COUNT(*), COUNT(p.rel_pfad) "
+                    "FROM dateien d LEFT JOIN pfad_rechte p ON p.rel_pfad = d.rel_pfad "
+                    "WHERE instr(d.rel_pfad, '/') > 0 GROUP BY 1"):
+                eintrag(kennung).update(dateien=dateien, dateien_mit_rechten=mit)
+            for kennung, pfade, gelesen in self.db.execute(
+                    "SELECT CASE WHEN instr(rel_pfad, '/') > 0 THEN substr(rel_pfad, 1, instr(rel_pfad, '/') - 1) "
+                    "ELSE rel_pfad END, COUNT(*), MIN(gelesen) FROM pfad_rechte GROUP BY 1"):
+                eintrag(kennung).update(pfade=pfade, gelesen=gelesen)
+            for (kennung,) in self.db.execute("SELECT kennung FROM freigabe_rechte"):
+                eintrag(kennung)["freigaberechte"] = True
+            aktiv, gesperrt = self.db.execute(
+                "SELECT COALESCE(SUM(aktiv = 1), 0), COALESCE(SUM(aktiv = 0), 0) FROM verzeichnis_konten").fetchone()
+        except sqlite3.OperationalError:  # älterer Index ohne Rechtetabellen
+            return {"ordner": [], "konten": {"aktiv": 0, "gesperrt": 0}}
+        return {"ordner": sorted(ordner.values(), key=lambda o: o["kennung"]),
+                "konten": {"aktiv": aktiv, "gesperrt": gesperrt}}
+
     def pfadrechte(self, rel_pfade: list[str]) -> dict[str, Rechtestand]:
         """Gespeicherte Rechte je Indexpfad. Pfade ohne Eintrag fehlen im Ergebnis."""
         ergebnis: dict[str, Rechtestand] = {}

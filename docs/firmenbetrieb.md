@@ -80,7 +80,21 @@ sehen Zeitpunkt und Fehler des letzten Laufs in `/api/stand` unter `rechte`.
 
 Neben dem Index liegt `<index>.protokoll.jsonl`, eine Zeile je Vorgang: Anmeldung (auch abgelehnte),
 Abmeldung, Suche (Frage und Trefferpfade), Vorschau, Datei. Kennwörter und Inhalte stehen nicht darin.
-Eine Ansicht dafür in der Oberfläche fehlt noch.
+Verwalter sehen die jüngsten Einträge in der Oberfläche unter „Verwaltung“.
+
+Das Protokoll zeigt, wer wonach gesucht hat. Vor dem Einsatz mit den Zuständigen klären
+(Datenschutz, gegebenenfalls Betriebsrat), wer es einsehen darf und wie lange es aufbewahrt wird.
+docnode löscht alte Einträge nicht von selbst.
+
+## Verwaltung in der Oberfläche
+
+Verwalter haben im Firmenbetrieb den Bereich „Verwaltung“:
+
+- **Windows-Rechte:** je Quellordner, wie viele Dateien im Index stehen, für wie viele Rechte
+  gespeichert sind und von wann sie stammen, mit einem Hinweis in Worten, wenn deshalb niemand
+  etwas findet (keine Rechte gelesen, Freigaberechte fehlen, Rechte zu alt). Dazu Fehler des
+  letzten Abgleichs, Zahl der Konten und ein Knopf, der den Abgleich sofort startet.
+- **Protokoll:** die jüngsten 200 Einträge, nach Benutzer filterbar.
 
 ## Grenzen
 

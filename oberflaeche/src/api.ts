@@ -2,7 +2,7 @@
 // unter jeder Adresse läuft, unter der der Dienst sie ausliefert.
 
 import type {
-  Ich,
+  Ich, Protokolleintrag, Rechteverwaltung,
   Dateifehler, Dokumentfilter, Dokumentliste, Duplikatgruppe, Klassifizierung,
   KlassifizierungNeu, Lenkungsaenderung, Lenkungseintrag, Modus, Quellordner, Stand, Suchantwort, Ueberblick, Verlaufseintrag,
   Verzeichnisse, Vorschaudaten,
@@ -153,3 +153,13 @@ export const meldeAn = (name: string, kennwort: string) =>
   rufe<{ name: string; verwalter: boolean }>("api/anmeldung", schreibend("POST", { name, kennwort }));
 
 export const meldeAb = () => rufe<void>("api/abmeldung", schreibend("POST"));
+
+// --- Firmenbetrieb: Verwaltung ------------------------------------------------
+export const holeRechteverwaltung = (signal?: AbortSignal) =>
+  rufe<Rechteverwaltung>("api/verwaltung/rechte", { signal });
+
+export const starteRechteabgleich = () =>
+  rufe<{ gestartet: boolean }>("api/verwaltung/rechteabgleich", schreibend("POST", {}));
+
+export const holeProtokoll = (benutzer?: string | null, signal?: AbortSignal) =>
+  rufe<{ eintraege: Protokolleintrag[] }>(mitAngaben("api/verwaltung/protokoll", { benutzer }), { signal });
