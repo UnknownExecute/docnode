@@ -1,8 +1,15 @@
 #!/usr/bin/env python
-"""Erzeugt den synthetischen Testkorpus für die Dokumentensuche.
+"""Erzeugt die synthetischen Testbestände für Dokumentensuche und Klassifizierungsbericht.
 
 Aufruf:
     python werkzeuge/korpus_erzeugen.py [--ziel testdaten/korpus] [--fragen testdaten/fragen.csv]
+                                        [--ziel-bericht testdaten/korpus_bericht]
+                                        [--einstufung testdaten/einstufung.csv]
+
+Der Standardaufruf erzeugt beide Bestände: den ersten (``korpus``, Messlatte der
+Suche mit ``fragen.csv``) und den zweiten (``korpus_bericht``, mit erfundenen
+personenbezogenen Daten und Duplikaten) sowie die Erwartungsdatei
+``einstufung.csv`` mit einer Zeile je Dokument beider Bestände.
 
 Das Skript ist deterministisch: fester Zufalls-Seed je Dokument (abgeleitet aus
 dem Dateipfad), keine Uhrzeit in Inhalt oder Metadaten. Zweimaliges Ausführen
@@ -18,6 +25,8 @@ Arten:
     scan  Bild-PDF ohne Textschicht (Pillow -> Störungen -> img2pdf)
     foto  JPG/PNG, "Handyfoto eines Briefs"
     docx, xlsx, pptx, txt
+    kopie bytegleiche Kopie einer schon erzeugten Datei; ``kopie_von`` nennt das
+          Original als ``korpus/…`` oder ``korpus_bericht/…`` (nur zweiter Bestand)
 """
 from __future__ import annotations
 
@@ -591,6 +600,14 @@ def schreibe_txt(dok: dict, ziel: Path) -> None:
     ziel.write_bytes((dok["text"].strip("\n") + "\n").encode("utf-8"))
 
 
+STUFEN = ("oeffentlich", "intern", "vertraulich", "streng_vertraulich")
+PERSONENDATEN = ("email", "telefon", "iban", "geburtsdatum", "sozialversicherung", "steuer_id", "ausweis", "entgelt",
+                 "gesundheit", "weltanschauung", "wohnanschrift", "zugangsdaten")
+DUPLIKAT_ARTEN = ("gleich", "inhaltsgleich", "aehnlich")
+EINSTUFUNG_KOPF = ["datei", "stufe", "personendaten", "duplikat_gruppe", "duplikat_art", "anmerkung"]
+BESTAND_ALT = "korpus"
+BESTAND_BERICHT = "korpus_bericht"
+
 SCHREIBER = {
     "pdf": schreibe_pdf, "scan": schreibe_scan, "foto": schreibe_foto, "docx": schreibe_docx,
     "xlsx": schreibe_xlsx, "pptx": schreibe_pptx, "txt": schreibe_txt,
@@ -625,33 +642,121 @@ def fragen_schreiben(pfad: Path) -> None:
             w.writerow([frage, datei, art])
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--ziel", default=str(WURZEL / "testdaten" / "korpus"))
-    ap.add_argument("--fragen", default=str(WURZEL / "testdaten" / "fragen.csv"))
-    ap.add_argument("--prozesse", type=int, default=4, help="parallele Prozesse (Ergebnis bleibt gleich)")
-    a = ap.parse_args()
-    ziel = Path(a.ziel).resolve()
-    doks = inhalte.DOKUMENTE
+# ---------------------------------------------------------------------------
+# Zweiter Bestand: Kopien und Erwartungsdatei
+# ---------------------------------------------------------------------------
+def original_von(dok: dict) -> tuple[str, dict]:
+    """Bestand und Dokument, von dem eine Kopie (auch über mehrere Stufen) abstammt."""
+    bestand, _, pfad = dok["kopie_von"].partition("/")
+    liste = {BESTAND_ALT: inhalte.DOKUMENTE, BESTAND_BERICHT: inhalte.DOKUMENTE_BERICHT}[bestand]
+    quelle = next(d for d in liste if d["pfad"] == pfad)
+    return original_von(quelle) if quelle["art"] == "kopie" else (bestand, quelle)
+
+
+def wirkliche_art(dok: dict) -> str:
+    """Art eines Dokuments; bei Kopien die Art des Originals."""
+    return original_von(dok)[1]["art"] if dok["art"] == "kopie" else dok["art"]
+
+
+def kopien_anlegen(doks: list[dict], ziele: dict[str, Path]) -> None:
+    """Legt die Kopien an, nachdem alle Originale beider Bestände erzeugt sind."""
+    for d in doks:
+        if d["art"] != "kopie":
+            continue
+        bestand, _, pfad = d["kopie_von"].partition("/")
+        quelle = ziele[bestand] / pfad
+        ziel = ziele[BESTAND_BERICHT] / d["pfad"]
+        assert quelle.suffix.lower() == ziel.suffix.lower(), f"Kopie mit anderer Endung: {d['pfad']}"
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        ziel.write_bytes(quelle.read_bytes())
+
+
+def _arten_ordnen(arten: str) -> str:
+    teile = [t for t in arten.split(";") if t]
+    fremd = [t for t in teile if t not in PERSONENDATEN]
+    assert not fremd and len(teile) == len(set(teile)), f"unbekannte oder doppelte Art: {arten}"
+    return ";".join(t for t in PERSONENDATEN if t in teile)
+
+
+def einstufung_zeilen() -> list[list[str]]:
+    """Die Erwartung je Dokument beider Bestände, in der Reihenfolge der Inhalte."""
+    zeilen: list[list[str]] = []
+    alt = {}
+    for d in inhalte.DOKUMENTE:
+        stufe, arten, anm = inhalte.EINSTUFUNG_ALT[d["pfad"]]
+        gruppe, dart = inhalte.GRUPPEN_ALT.get(f"{BESTAND_ALT}/{d['pfad']}", ("", ""))
+        alt[d["pfad"]] = (stufe, arten)
+        zeilen.append([f"{BESTAND_ALT}/{d['pfad']}", stufe, _arten_ordnen(arten), gruppe, dart, anm])
+    fremd = set(inhalte.EINSTUFUNG_ALT) - set(alt)
+    assert not fremd, f"Einstufung ohne Dokument: {sorted(fremd)}"
+    for d in inhalte.DOKUMENTE_BERICHT:
+        if d["art"] == "kopie":
+            bestand, quelle = original_von(d)
+            stufe, arten = alt[quelle["pfad"]] if bestand == BESTAND_ALT else (quelle["stufe"], quelle["pd"])
+        else:
+            stufe, arten = d["stufe"], d["pd"]
+        zeilen.append([f"{BESTAND_BERICHT}/{d['pfad']}", stufe, _arten_ordnen(arten), d["gruppe"], d["dart"], d["anm"]])
+    for z in zeilen:
+        assert z[1] in STUFEN and z[4] in DUPLIKAT_ARTEN + ("",) and bool(z[3]) == bool(z[4]), z
+    return zeilen
+
+
+def einstufung_schreiben(pfad: Path) -> None:
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    with open(pfad, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(EINSTUFUNG_KOPF)
+        w.writerows(einstufung_zeilen())
+
+
+def bestand_erzeugen(doks: list[dict], ziel: Path, prozesse: int) -> None:
     pfade = [d["pfad"] for d in doks]
     assert len(pfade) == len(set(pfade)), "doppelte Pfade in den Inhalten"
     ziel_leeren(ziel)
     ziel.mkdir(parents=True)
-    auftraege = [(d, str(ziel)) for d in doks]
-    if a.prozesse > 1:
+    auftraege = [(d, str(ziel)) for d in doks if d["art"] != "kopie"]
+    if prozesse > 1:
         from multiprocessing import Pool
-        with Pool(a.prozesse) as pool:
+        with Pool(prozesse) as pool:
             for _ in pool.imap_unordered(_erzeuge_eins, auftraege, chunksize=2):
                 pass
     else:
         for auftrag in auftraege:
             _erzeuge_eins(auftrag)
-    fragen_schreiben(Path(a.fragen))
+
+
+def _zaehlung(doks: list[dict]) -> str:
     zaehler: dict[str, int] = {}
     for d in doks:
-        zaehler[d["art"]] = zaehler.get(d["art"], 0) + 1
-    print(f"{len(doks)} Dokumente nach {ziel}: " + ", ".join(f"{k}={v}" for k, v in sorted(zaehler.items())))
+        zaehler[wirkliche_art(d)] = zaehler.get(wirkliche_art(d), 0) + 1
+    return ", ".join(f"{k}={v}" for k, v in sorted(zaehler.items()))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--ziel", default=str(WURZEL / "testdaten" / BESTAND_ALT))
+    ap.add_argument("--fragen", default=str(WURZEL / "testdaten" / "fragen.csv"))
+    ap.add_argument("--ziel-bericht", default=str(WURZEL / "testdaten" / BESTAND_BERICHT),
+                    help="Ordner für den zweiten Bestand (Klassifizierungsbericht)")
+    ap.add_argument("--einstufung", default=str(WURZEL / "testdaten" / "einstufung.csv"),
+                    help="Erwartungsdatei für beide Bestände")
+    ap.add_argument("--prozesse", type=int, default=4, help="parallele Prozesse (Ergebnis bleibt gleich)")
+    a = ap.parse_args()
+    ziel = Path(a.ziel).resolve()
+    ziel_bericht = Path(a.ziel_bericht).resolve()
+    assert ziel != ziel_bericht, "beide Bestände brauchen eigene Ordner"
+    doks = inhalte.DOKUMENTE
+    doks_bericht = inhalte.DOKUMENTE_BERICHT
+    bestand_erzeugen(doks, ziel, a.prozesse)
+    bestand_erzeugen(doks_bericht, ziel_bericht, a.prozesse)
+    kopien_anlegen(doks_bericht, {BESTAND_ALT: ziel, BESTAND_BERICHT: ziel_bericht})
+    fragen_schreiben(Path(a.fragen))
+    einstufung_schreiben(Path(a.einstufung))
+    print(f"{len(doks)} Dokumente nach {ziel}: {_zaehlung(doks)}")
+    kopien = sum(1 for d in doks_bericht if d["art"] == "kopie")
+    print(f"{len(doks_bericht)} Dokumente nach {ziel_bericht}: {_zaehlung(doks_bericht)} (davon {kopien} bytegleiche Kopien)")
     print(f"{len(inhalte.FRAGEN)} Fragen nach {a.fragen}")
+    print(f"{len(doks) + len(doks_bericht)} Einstufungen nach {a.einstufung}")
 
 
 if __name__ == "__main__":

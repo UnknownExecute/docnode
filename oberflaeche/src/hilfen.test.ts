@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   formatiereDatum, formatiereGroesse, mehrzahl, ordnerAnzeige, ordnerZustand, relativeZeit,
-  seitenangabe, statusText, zerlege,
+  formatiereZeitpunkt, prozent, seitenangabe, statusName, statusText, stufenName, verschiebe,
+  verteilung, zerlege,
 } from "./hilfen";
 import type { Quellordner, Stand } from "./typen";
 
@@ -119,5 +120,41 @@ describe("Statustexte", () => {
     expect(ordnerZustand({ ...ordner, ueberwacht: false })).toBe("nur regelmäßiger Abgleich");
     expect(ordnerZustand({ ...ordner, wartet: true })).toBe("Abgleich steht an");
     expect(ordnerZustand({ ...ordner, vorhanden: false })).toBe("nicht erreichbar");
+  });
+});
+
+describe("Hilfen für den Bericht", () => {
+  const stufen = [
+    { kennung: "intern", name: "intern" },
+    { kennung: "streng_vertraulich", name: "streng vertraulich" },
+  ];
+
+  it("nennt Stufen beim Namen und lässt Unbekanntes lesbar", () => {
+    expect(stufenName(stufen, "streng_vertraulich")).toBe("streng vertraulich");
+    expect(stufenName(stufen, "geloescht")).toBe("geloescht");
+    expect(stufenName(stufen, null)).toBe("–");
+  });
+
+  it("schreibt die Verteilung mit der höchsten Stufe zuerst", () => {
+    expect(verteilung(stufen, { intern: 2, streng_vertraulich: 8, alt: 1 })).toBe(
+      "8 streng vertraulich · 2 intern · 1 alt",
+    );
+    expect(verteilung(stufen, {})).toBe("");
+  });
+
+  it("formatiert Zeitpunkt, Prozent und Status", () => {
+    const zeit = new Date(2026, 11, 12, 14, 5).getTime() / 1000;
+    expect(formatiereZeitpunkt(zeit)).toBe("12.12.2026, 14:05");
+    expect(formatiereZeitpunkt(null)).toBe("");
+    expect(prozent(0.866)).toBe("87 %");
+    expect(statusName("geerbt")).toBe("über Ordner bestätigt");
+  });
+
+  it("verschiebt Einträge und lässt die Liste an den Rändern gleich", () => {
+    const liste = ["a", "b", "c"];
+    expect(verschiebe(liste, 0, 1)).toEqual(["b", "a", "c"]);
+    expect(verschiebe(liste, 2, -1)).toEqual(["a", "c", "b"]);
+    expect(verschiebe(liste, 0, -1)).toBe(liste);
+    expect(verschiebe(liste, 2, 1)).toBe(liste);
   });
 });

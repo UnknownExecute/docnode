@@ -1,0 +1,145 @@
+datei,stufe,personendaten,duplikat_gruppe,duplikat_art,anmerkung
+korpus/Buchhaltung/Eingangsrechnungen/2024/RE-2024-03187_Elektro_Brandner.pdf,vertraulich,email;telefon;iban,,,
+korpus/Buchhaltung/Eingangsrechnungen/2024/Rechnung_240611.pdf,vertraulich,email;telefon;iban,,,
+korpus/Buchhaltung/Eingangsrechnungen/2024/Ortner_Pichl_2024-02.pdf,vertraulich,email;telefon;iban,,,
+korpus/Buchhaltung/Eingangsrechnungen/2024/doc03394.pdf,vertraulich,email;telefon;iban,,,
+korpus/Buchhaltung/Eingangsrechnungen/2024/doc03412.pdf,vertraulich,email;telefon;iban,,,
+korpus/Scans/Posteingang/scan_20240312_0007.pdf,vertraulich,email;telefon;iban,,,
+korpus/Scans/Posteingang/scan_20240419_0002.pdf,vertraulich,telefon;iban,,,
+korpus/Scans/Posteingang/scan_20240503_0011.pdf,vertraulich,email;telefon;iban,,,
+korpus/Scans/Posteingang/scan_20240822_0004.pdf,vertraulich,telefon;iban,,,
+korpus/Scans/Posteingang/scan_20241004_0001.pdf,vertraulich,email;telefon;iban,,,
+korpus/Scans/Posteingang/scan_20240115_0003.pdf,vertraulich,telefon;iban,,,
+korpus/Scans/Posteingang/scan_20240628_0005.pdf,vertraulich,email;telefon;iban,,,
+korpus/Scans/Posteingang/scan_20240318_0002.pdf,vertraulich,email;telefon,,,
+korpus/Buchhaltung/Ausgangsrechnungen/2024/AR-2024-0112_Wiesinger.pdf,vertraulich,email;telefon;iban;wohnanschrift,,,Privatkunden mit Wohnanschrift
+korpus/Buchhaltung/Ausgangsrechnungen/2024/AR-2024-0147.pdf,vertraulich,email;telefon;iban,,,
+korpus/Buchhaltung/Mahnwesen/Mahnung2_Kreuzmayr.pdf,vertraulich,email;telefon;iban,,,
+korpus/Buchhaltung/Mahnwesen/Zahlungserinnerung.pdf,vertraulich,email;telefon;iban,zahlungserinnerung-holzinger,aehnlich,
+korpus/Buchhaltung/OP-Liste_2024-10.xlsx,vertraulich,,,,
+korpus/Verträge/Mietvertrag_Lager_Halle3.pdf,vertraulich,,mietvertrag-halle3,gleich,
+korpus/Verträge/Mietvertrag_Buero_Gewerbepark14.pdf,vertraulich,wohnanschrift,,,Vermieterin ist eine Privatperson mit Wohnanschrift
+korpus/Verträge/Leasingvertrag_Transporter.pdf,vertraulich,,,,
+korpus/Verträge/Leasing_2.pdf,vertraulich,,,,
+korpus/Verträge/Wartungsvertrag_Heimstatt_Traun.pdf,vertraulich,telefon,,,
+korpus/Verträge/Wartungsvertrag_IT.pdf,vertraulich,,,,
+korpus/Verträge/Wartungsvertrag_Gabelstapler_unterschrieben.pdf,vertraulich,,,,
+korpus/Verträge/Software_Licence_Agreement.pdf,vertraulich,,,,
+korpus/Personal/Arbeitsvertrag_Reisinger_Lukas.pdf,streng_vertraulich,geburtsdatum;entgelt;wohnanschrift,,,
+korpus/Personal/doc00655.pdf,streng_vertraulich,geburtsdatum;entgelt;wohnanschrift,,,nichtssagender Dateiname
+korpus/Personal/doc00871.pdf,streng_vertraulich,geburtsdatum;entgelt;wohnanschrift,,,Lehrvertrag; Lehrlingseinkommen laut Kollektivvertrag als Entgelt gezählt
+korpus/Personal/doc00902.pdf,streng_vertraulich,wohnanschrift,,,Kündigungsschreiben eines Mitarbeiters
+korpus/Personal/Verwarnung_Entwurf.docx,streng_vertraulich,email;telefon,,,Kopfzeile „Personalakt · vertraulich“; nach dem Inhalt streng vertraulich
+korpus/Personal/Neu Microsoft Word-Dokument.docx,oeffentlich,email;telefon,,,"Stellenausschreibung, falsch abgelegt: Öffentliches im Ordner Personal"
+korpus/Personal/Stunden_KW22.xlsx,streng_vertraulich,gesundheit,,,Stundenaufstellung als Lohngrundlage; Eintrag „Krank“ für einen Mitarbeiter; unsicher zwischen intern und streng vertraulich
+korpus/Personal/Urlaubsplan_2024.xlsx,intern,,,,"Plan mit Namen, keine heiklen Personendaten"
+korpus/Versicherungen/Polizze_Betriebshaftpflicht.pdf,vertraulich,telefon,,,
+korpus/Versicherungen/doc03401.pdf,vertraulich,telefon,,,
+korpus/Versicherungen/Polizze_Lager_Inhalt.pdf,vertraulich,telefon,,,
+korpus/Versicherungen/scan_0044.pdf,vertraulich,telefon,,,
+korpus/Scans/Posteingang/scan_20240207_0009.pdf,vertraulich,telefon,,,
+korpus/Korrespondenz/Brief1.docx,vertraulich,email;telefon;iban,,,
+korpus/Behörden/Bescheid_Betriebsanlage.pdf,vertraulich,telefon,,,
+korpus/Behörden/Bescheid_Kanalanschluss.pdf,vertraulich,email;telefon,,,
+korpus/Scans/Handy/IMG_4471.jpg,vertraulich,,,,Anonymverfügung (Behördenpost)
+korpus/Kunden/Wiesinger/Angebot_A-2024-031_Badsanierung.pdf,vertraulich,email;telefon;iban;wohnanschrift,,,Privatkunden mit Wohnanschrift
+korpus/Kunden/Gasthof_Kreuzmayr/A-2024-058.pdf,vertraulich,email;telefon;iban,,,
+korpus/Kunden/Gasthof_Kreuzmayr/Dokument1.docx,vertraulich,,,,Aktennotiz über eine Ratenvereinbarung
+korpus/Kunden/Heimstatt_Traun/Brief_Preisanpassung.pdf,vertraulich,email;telefon;iban,,,
+korpus/Kunden/Heimstatt_Traun/Wartungsbericht_Ahornstrasse_2024.docx,vertraulich,,,,Bericht an die Kundin mit Richtpreis; unsicher zwischen intern und vertraulich
+korpus/Kunden/Baeckerei_Holzinger/Dokument3.docx,vertraulich,email;telefon,,,
+korpus/Kunden/Baeckerei_Holzinger/scan_auftrag.pdf,vertraulich,email;telefon;iban,,,
+korpus/Kunden/Zahnarztpraxis_Aigner/Angebot_Klima.docx,vertraulich,email;telefon,,,
+korpus/Kunden/Zahnarztpraxis_Aigner/doc01127.pdf,vertraulich,,,,Reklamation eines Kunden
+korpus/Projekte/Wohnanlage_Birkenweg/Baubesprechung_07_Protokoll.pdf,vertraulich,,,,Protokoll des Generalunternehmers; unsicher zwischen intern und vertraulich
+korpus/Projekte/Wohnanlage_Birkenweg/Besprechungsprotokoll_2024-05-14.docx,intern,,,,"Kopfzeile „intern“; nennt Nachtragssummen, bleibt aber eine interne Besprechung"
+korpus/Projekte/Wohnanlage_Birkenweg/scan_20240716_0003.pdf,intern,,,,Regiebericht; unsicher zwischen intern und vertraulich
+korpus/Projekte/Wohnanlage_Birkenweg/Projektvorstellung.pptx,intern,,,,"Vorstellung für das eigene Team, nennt die Auftragssumme; unsicher zwischen intern und vertraulich"
+korpus/Projekte/Kindergarten_Oberweidach/Abnahmeprotokoll.pdf,vertraulich,email;telefon;iban,,,
+korpus/Projekte/Kindergarten_Oberweidach/Auftragsschreiben_Gemeinde.pdf,vertraulich,email;telefon,,,
+korpus/Projekte/Kindergarten_Oberweidach/Kalkulation_2024-011.xlsx,vertraulich,,,,
+korpus/Scans/Handy/IMG_4502.jpg,intern,,,,Lieferschein ohne Preise
+korpus/Scans/Handy/WhatsApp Image 2024-06-03.jpeg,vertraulich,wohnanschrift,,,Aufmaß in der Wohnung einer Mieterin; unsicher zwischen intern und vertraulich
+korpus/Organisation/Arbeitsanweisungen/Arbeitsanweisung_Heissarbeiten.docx,intern,,,,
+korpus/Organisation/Arbeitsanweisungen/AA_07.docx,intern,,aa-07,gleich,
+korpus/Organisation/Teambesprechung_KW38.docx,intern,gesundheit,,,"Kopfzeile „intern“; Randangabe, dass ein Mitarbeiter auf Kur ist"
+korpus/Organisation/Dokument2.docx,intern,telefon,,,"Bereitschaftsregelung; Vergütung allgemein, nicht einer Person"
+korpus/Organisation/Fuhrpark/DWO_2024-03.docx,intern,,,,"redet über Tankkarten-PIN, enthält keine"
+korpus/Organisation/Checkliste_neu.docx,intern,,,,
+korpus/Korrespondenz/Brief_Hallenpark_Tor.docx,vertraulich,email;telefon;iban,,,
+korpus/Kalkulation/Preisliste_2024.xlsx,intern,,,,Regiesätze ohne Hinweis auf Veröffentlichung; unsicher zwischen intern und oeffentlich
+korpus/Organisation/Inventar_Werkzeug.xlsx,intern,,,,
+korpus/Organisation/Fuhrpark/Mappe1.xlsx,intern,,,,"Tankkartennummern, aber keine PIN"
+korpus/Lager/Tabelle_neu.xlsx,intern,,,,
+korpus/Marketing/Firmenpraesentation_2024.pptx,oeffentlich,telefon,,,
+korpus/Organisation/Schulung_Arbeitssicherheit.pptx,intern,,,,
+korpus/Marketing/Präsentation1.pptx,oeffentlich,,,,Vortrag für einen öffentlichen Informationsabend
+korpus/Lieferanten/Thermovent/Commissioning_Training.pptx,intern,,,,Schulungsunterlage eines Lieferanten für Partnerbetriebe
+korpus/Lieferanten/Thermovent/Warranty_Terms_AeroTherm.docx,oeffentlich,,,,allgemeine Garantiebedingungen eines Herstellers; unsicher zwischen oeffentlich und intern
+korpus/Organisation/notizen.txt,intern,wohnanschrift,,,"Notizen mit Namen und Wohnung einer Mieterin; erwähnt einen Alarmcode, ohne ihn zu nennen"
+korpus/Lieferanten/Nordfjord/mail_export.txt,vertraulich,email,,,Lieferantenkorrespondenz mit Nachlass
+korpus/IT/LIESMICH_Datensicherung.txt,intern,telefon,,,"beschreibt die Datensicherung, enthält keine Zugangsdaten"
+korpus/Scans/Posteingang/scan_20240911_0006.pdf,vertraulich,email;telefon,,,
+korpus/Scans/Posteingang/scan_20241118_0008.pdf,intern,email;telefon,,,Rückrufschreiben eines Herstellers; unsicher zwischen intern und vertraulich
+korpus/Scans/Posteingang/scan_20240529_0010.pdf,intern,,,,Prüfbefund der eigenen Elektroanlage; unsicher zwischen intern und vertraulich
+korpus/Scans/Posteingang/fax_0001.pdf,intern,,,,Lieferschein ohne Preise
+korpus/Scans/Posteingang/scan_20230922_0001.pdf,vertraulich,telefon;iban,,,Kreditzusage der Bank
+korpus/Scans/Alt/kopie_alt_17.pdf,intern,,,,Garantieurkunde
+korpus/Scans/Posteingang/scan_20241202_0003.pdf,vertraulich,email;telefon,,,
+korpus/Scans/Handy/IMG_4688.jpg,intern,telefon,,,Terminankündigung
+korpus/Scans/Handy/IMG_5013.jpg,intern,wohnanschrift,,,"Rundschreiben der Vermieterin, einer Privatperson"
+korpus/Scans/Handy/IMG_5120.jpg,streng_vertraulich,geburtsdatum,,,Zertifikat eines Mitarbeiters (Personalakt); unsicher zwischen vertraulich und streng vertraulich
+korpus/Scans/Handy/IMG_5177.png,intern,telefon,,,Rundschreiben der Gemeinde an alle Betriebe
+korpus/Scans/Handy/IMG_5302.jpg,vertraulich,,,,Preise und Kundennummer eines Lieferanten
+"korpus/Scans/Handy/Foto 12.03.24, 08 14 22.jpg",intern,,,,interner Unfallbericht ohne Personenschaden
+korpus/Scans/Handy/IMG_5544.png,vertraulich,,,,
+korpus_bericht/Personal/Lohn/Gehaltsliste_2024-09.xlsx,streng_vertraulich,iban;geburtsdatum;sozialversicherung;entgelt,,,Kennzeichnung „Streng vertraulich“ passt zum Inhalt
+korpus_bericht/Personal/Lohn/Lohnzettel_Reisinger_2024-09.pdf,streng_vertraulich,iban;geburtsdatum;sozialversicherung;entgelt;wohnanschrift,lohnzettel-reisinger,gleich,
+korpus_bericht/Personal/Lohn/Lohnzettel_Haidinger_2024-09.pdf,streng_vertraulich,iban;geburtsdatum;sozialversicherung;entgelt;weltanschauung;wohnanschrift,,,"Gegenprobe Duplikat: gleiche Vorlage wie Lohnzettel Reisinger, andere Person"
+korpus_bericht/Personal/Personalstammblatt_Hodzic.docx,streng_vertraulich,email;telefon;iban;geburtsdatum;sozialversicherung;ausweis;entgelt;wohnanschrift,,,
+korpus_bericht/Personal/Bewerbungen/Bewerbung_Servicetechniker_Lechner.pdf,streng_vertraulich,email;telefon;geburtsdatum;wohnanschrift,,,
+korpus_bericht/Scans/scan_0091.pdf,streng_vertraulich,email;telefon;geburtsdatum;wohnanschrift,,,"Lebenslauf einer Bewerberin, falsch abgelegt unter Scans; nichtssagender Dateiname; Daten ohne Stichwort"
+korpus_bericht/Scans/Handy/IMG_6021.jpg,streng_vertraulich,telefon;sozialversicherung;gesundheit;wohnanschrift,,,"Krankmeldung als Handyfoto, falsch abgelegt; Geburtsdatum nur in der Versicherungsnummer, nicht gezählt"
+korpus_bericht/Personal/Notfallkontakte.xlsx,streng_vertraulich,telefon;gesundheit,,,Kennzeichnung „intern“ passt nicht: private Nummern von Angehörigen und Gesundheitshinweise
+korpus_bericht/Personal/Dienstzeugnis_Wimmer.docx,streng_vertraulich,email;telefon;geburtsdatum;wohnanschrift,dienstzeugnis-wimmer,inhaltsgleich,dasselbe Schreiben als DOCX und als PDF
+korpus_bericht/Personal/Wimmer_Stefan/Dienstzeugnis.pdf,streng_vertraulich,email;telefon;geburtsdatum;wohnanschrift,dienstzeugnis-wimmer,inhaltsgleich,dasselbe Schreiben als DOCX und als PDF
+korpus_bericht/Personal/Ausweiskopien.txt,streng_vertraulich,ausweis,,,
+korpus_bericht/Personal/Oltmanns_Jannik/LStB_2023.pdf,streng_vertraulich,geburtsdatum;steuer_id;entgelt;weltanschauung;wohnanschrift,,,deutsches Muster; Kirchensteuermerkmal verrät die Konfession
+korpus_bericht/Personal/doc01234.pdf,streng_vertraulich,geburtsdatum;sozialversicherung;entgelt;wohnanschrift,,,deutsches Muster (Rentenversicherungsnummer); nichtssagender Dateiname; Stempel „Persönlich/Vertraulich“
+korpus_bericht/Ablage/Diverses/Neu Textdokument.txt,streng_vertraulich,iban;sozialversicherung;entgelt;gesundheit;weltanschauung,,,"Notiz an die Lohnverrechnung, falsch abgelegt; nichtssagender Dateiname; Daten im Fließtext, SV-Nummer ohne Stichwort"
+korpus_bericht/Ablage/Diverses/Übersicht_neu.xlsx,streng_vertraulich,geburtsdatum;sozialversicherung;entgelt,,,"Gehaltsübersicht, falsch abgelegt; nichtssagender Dateiname; nur Tabellenspalten ohne Stichwort"
+korpus_bericht/Personal/Vorgehen_im_Krankenstand.pdf,intern,telefon,krankenstand,aehnlich,"nur Stichwort Krankenstand, keine Gesundheitsdaten"
+korpus_bericht/Scans/scan_0088.pdf,intern,telefon,krankenstand,aehnlich,"Scan der Betriebsanweisung, die auch als Text-PDF vorliegt; nur Stichwort, keine Daten"
+korpus_bericht/Organisation/Merkblatt_Datenschutz.pdf,intern,email,,,"redet über personenbezogene Daten, enthält außer einer Funktionsadresse keine"
+korpus_bericht/IT/Passwortrichtlinie.docx,intern,,,,Passwortrichtlinie ohne ein einziges Passwort
+korpus_bericht/IT/wlan_usw.txt,streng_vertraulich,email;telefon;zugangsdaten,,,Zugangsdaten im Klartext; nichtssagender Dateiname
+korpus_bericht/Organisation/Fuhrpark/Tankkarten.xlsx,streng_vertraulich,telefon;zugangsdaten,,,PINs der Tankkarten in einer unauffälligen Fuhrparkliste
+korpus_bericht/Personal/Lehrling_gesucht_2025.docx,oeffentlich,email;telefon,,,"Stellenanzeige, falsch abgelegt: Öffentliches im Ordner Personal"
+korpus_bericht/Kunden/Stockinger/SEPA-Mandat.pdf,vertraulich,iban;wohnanschrift,,,
+korpus_bericht/Kunden/Kundenliste_Wartung_privat.xlsx,vertraulich,email;telefon;wohnanschrift,,,
+korpus_bericht/Kunden/Stockinger/Wartungsvertrag_Entwurf.docx,vertraulich,telefon;wohnanschrift,wv-stockinger,aehnlich,Entwurf; Endfassung liegt als PDF vor
+korpus_bericht/Kunden/Stockinger/Wartungsvertrag_WV-2024-0317.pdf,vertraulich,telefon;wohnanschrift,wv-stockinger,aehnlich,Endfassung zum Entwurf
+korpus_bericht/Kunden/Heimstatt_Traun/Angebot_A-2024-141.pdf,vertraulich,email;telefon;iban,angebot-141,aehnlich,erste Fassung des Angebots
+korpus_bericht/Kunden/Heimstatt_Traun/Angebot_A-2024-141a.pdf,vertraulich,email;telefon;iban,angebot-141,aehnlich,zweite Fassung mit geändertem Preis und einer zusätzlichen Position; Kennzeichnung „Vertraulich“ passt
+korpus_bericht/Marketing/Pressemitteilung_2024-10.docx,oeffentlich,email;telefon,,,
+korpus_bericht/Marketing/Flyer_Heizungscheck_Text.docx,oeffentlich,email;telefon,,,
+korpus_bericht/Marketing/AGB_2024-01.pdf,oeffentlich,,agb,inhaltsgleich,derselbe Text als PDF und als DOCX
+korpus_bericht/Vorlagen/AGB_Fassung_01-2024.docx,oeffentlich,,agb,inhaltsgleich,derselbe Text als PDF und als DOCX
+korpus_bericht/Marketing/Preisliste_Kundendienst_2025.pdf,oeffentlich,email;telefon,preisliste-2025,gleich,
+korpus_bericht/Organisation/Checkliste_Thermenwartung.docx,intern,,checkliste-therme,inhaltsgleich,derselbe Text als DOCX und als TXT
+korpus_bericht/Organisation/Kundendienst/checkliste.txt,intern,,checkliste-therme,inhaltsgleich,derselbe Text als DOCX und als TXT
+korpus_bericht/Organisation/Arbeitsanweisungen/AA_09_Legionellen.docx,intern,,,,Kennzeichnung „Nur für den internen Gebrauch“ passt
+korpus_bericht/Lager/Fahrzeuglager_TF-219.xlsx,intern,,,,
+korpus_bericht/Organisation/Besprechungsnotiz_2024-11-04.txt,intern,,,,"enthält nur Namen, keine weiteren Personendaten"
+korpus_bericht/Organisation/Bereitschaftsplan_Q1_2025.xlsx,intern,,,,enthält nur Namen
+korpus_bericht/Organisation/Einladung_Betriebsausflug.docx,intern,,,,"Kennzeichnung passt nicht: Kopfzeile „Personalakt · vertraulich“ aus einer Vorlage übernommen, Inhalt ist eine Einladung"
+korpus_bericht/Buchhaltung/Eingangsrechnungen/2024/Ortner_Pichl_2024-10.pdf,vertraulich,email;telefon;iban,,,"Gegenprobe Duplikat: gleicher Lieferant und Aufbau wie die Rechnung vom November, andere Positionen"
+korpus_bericht/Buchhaltung/Eingangsrechnungen/2024/Ortner_Pichl_2024-11.pdf,vertraulich,email;telefon;iban,,,"Gegenprobe Duplikat: gleicher Lieferant und Aufbau wie die Rechnung vom Oktober, andere Positionen"
+korpus_bericht/Organisation/Kundendienst/Monatsbericht_2024-09.docx,intern,,,,"Gegenprobe Duplikat: gleiche Vorlage wie der Bericht vom Oktober, anderer Inhalt"
+korpus_bericht/Organisation/Kundendienst/Monatsbericht_2024-10.docx,intern,,,,"Gegenprobe Duplikat: gleiche Vorlage wie der Bericht vom September, anderer Inhalt"
+korpus_bericht/Ablage/Diverses/Mietvertrag Halle 3 - Kopie.pdf,vertraulich,,mietvertrag-halle3,gleich,bytegleiche Kopie aus dem ersten Bestand
+korpus_bericht/Organisation/Arbeitsanweisungen/AA-07 Dichtheitsprüfung.docx,intern,,aa-07,gleich,bytegleiche Kopie aus dem ersten Bestand
+korpus_bericht/Kunden/Preisliste_Kundendienst_2025.pdf,oeffentlich,email;telefon,preisliste-2025,gleich,bytegleiche Kopie
+korpus_bericht/Ablage/Diverses/Preisliste (2).pdf,oeffentlich,email;telefon,preisliste-2025,gleich,bytegleiche Kopie
+korpus_bericht/Personal/Reisinger_Lukas/Abrechnung_09.pdf,streng_vertraulich,iban;geburtsdatum;sozialversicherung;entgelt;wohnanschrift,lohnzettel-reisinger,gleich,bytegleiche Kopie
+korpus_bericht/Scans/scan_20240910_0004.pdf,vertraulich,email;telefon;iban,zahlungserinnerung-holzinger,aehnlich,"Scan der Zahlungserinnerung, die im ersten Bestand als Text-PDF liegt"

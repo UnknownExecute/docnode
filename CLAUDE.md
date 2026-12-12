@@ -1,9 +1,10 @@
 # docnode
 
-Lokale Dokumentensuche für KMU. Stand: Phase 1 (lokaler Dienst mit Web-Oberfläche für den
-Einzelplatz) auf der Pipeline aus Phase 0. Umfang und Aufbau stehen in `docs/architektur.md`,
-die HTTP-Schnittstelle in `docs/schnittstelle.md`, die Claude-Anbindung in `docs/claude_anbindung.md`,
-der Machbarkeitstest zur Rechteprüfung für Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
+Lokale Dokumentensuche für KMU. Stand: Phase 2 (Klassifizierungsbericht) auf Phase 1 (lokaler
+Dienst mit Web-Oberfläche für den Einzelplatz) und der Pipeline aus Phase 0. Umfang und Aufbau
+stehen in `docs/architektur.md`, die HTTP-Schnittstelle in `docs/schnittstelle.md`, die
+Claude-Anbindung in `docs/claude_anbindung.md`, der Machbarkeitstest zur Rechteprüfung für
+Windows-Freigaben (Phase 3) in `docs/rechtepruefung.md`.
 
 ## Feste Regeln
 
@@ -59,10 +60,18 @@ cd oberflaeche && npm test                  # Tests der Oberfläche
 # Claude-Anbindung (MCP über stdin/stdout, standardmäßig aus; Anleitung in docs/claude_anbindung.md)
 docnode mcp --db index/dienst.db --an-claude-freigeben [--ordner KENNUNG]
 
+# Klassifizierungsbericht (liest und schreibt nur den Index)
+docnode bericht --db index/docnode.db --ausgabe bericht.html    # auch .xlsx, .csv, .md
+docnode einstufen Personal "streng vertraulich" --als-ordner    # Entscheidung eines Menschen
+docnode klassifizierung [--laden schema.json]                   # Stufen und Regeln als JSON
+
 # Synthetischer Korpus (liegt fertig unter testdaten/)
 python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
 docnode indexieren testdaten/korpus --db index/synth.db
 docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichnung "synthetischer Korpus"
+# Messung des Berichts: beide Bestände als ein Ordner, Erwartung in testdaten/einstufung.csv
+docnode indexieren testdaten --db index/bericht.db
+docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer Korpus"
 ```
 
 ## Hinweise
@@ -82,6 +91,12 @@ docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichn
   durch `auskunft.py`, die `Rechtepruefung` (`rechte.py`) und das Protokoll. Neue Wege von außen
   an den Index (HTTP mit Anmeldung, weitere Werkzeuge) gehen ebenfalls über `Auskunft`, nie direkt
   an `Speicher`. Auf der Standardausgabe von `docnode mcp` darf nur das Protokoll stehen.
+- Bericht (Phase 2): Die Software schlägt nur vor (`befunde`, abgeleitet), gültig ist, was ein
+  Mensch bestätigt (`einstufungen`, wird nur angefügt). Nach Änderungen an `personendaten.py`,
+  `klassifizierung.py` oder `duplikate.py` `ANALYSE_VERSION` erhöhen, `docnode bericht-auswerten`
+  laufen lassen und mit `docs/messung_synthetisch_bericht.md` vergleichen. `testdaten/korpus`
+  bleibt die Messlatte der Suche und wird dafür nicht verändert. Der Bericht trägt keine
+  Klartextwerte personenbezogener Daten und landet nie im Quellordner.
 - Rechteprüfung (Prototyp für Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung`
   filtert damit aus dem Index, im Zweifel immer Nein. Rechte und Konten schreibt ein Abgleich in den
   Index (`speicher.setze_pfadrechte`, `setze_freigaberechte`, `setze_verzeichniskonto`). Code, der dafür

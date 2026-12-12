@@ -18,10 +18,14 @@ import sqlite_vec
 
 from .typen import (
     Abschnitt,
+    Befund,
     Benutzer,
     DateiEintrag,
     DateiInfo,
+    Einstufung,
     IndexAbschnitt,
+    Inventareintrag,
+    Personenfund,
     Rechtestand,
     Verzeichniskonto,
 )
@@ -46,6 +50,26 @@ CREATE TABLE IF NOT EXISTS abschnitte (
     seite INTEGER, position INTEGER, text TEXT
 );
 CREATE INDEX IF NOT EXISTS abschnitte_datei ON abschnitte(datei_id);
+-- Phase 2: Ergebnis der Analyse je Datei. Abgeleitet, verschwindet mit der Datei.
+CREATE TABLE IF NOT EXISTS befunde (
+    datei_id INTEGER PRIMARY KEY REFERENCES dateien(id) ON DELETE CASCADE,
+    regelstand TEXT NOT NULL, vorschlag TEXT NOT NULL,
+    gruende TEXT, personendaten TEXT,      -- JSON
+    kennzeichnung TEXT, text_hash TEXT, signatur BLOB, vektor BLOB, analysiert REAL
+);
+-- Entscheidungen von Menschen. Es wird nur angefügt, nie geändert oder gelöscht:
+-- Gültig ist die letzte Zeile je Ziel, die Zeilen davor sind der Verlauf (Nachweis).
+-- Der Pfad ist der Schlüssel, damit die Entscheidung ein erneutes Einlesen überlebt.
+-- Weitere Angaben zur Lenkung (etwa Verantwortlicher, Prüfdatum) kämen als neue Spalten dazu.
+CREATE TABLE IF NOT EXISTS einstufungen (
+    id INTEGER PRIMARY KEY,
+    ziel TEXT NOT NULL,          -- 'datei' oder 'ordner'
+    pfad TEXT NOT NULL,
+    stufe TEXT,                  -- NULL: Einstufung zurückgenommen
+    von TEXT NOT NULL, am REAL NOT NULL,
+    sha256 TEXT, vorschlag TEXT, anmerkung TEXT
+);
+CREATE INDEX IF NOT EXISTS einstufungen_ziel ON einstufungen(ziel, pfad, id);
 -- Windows-Rechte (Phase 3). Viele Dateien teilen sich dieselbe Beschreibung, sie steht
 -- deshalb nur einmal da. `rel_pfad` ist ein Indexpfad, bei Ordnern mit '/' am Ende.
 CREATE TABLE IF NOT EXISTS rechte_beschreibungen (
@@ -185,6 +209,7 @@ class Speicher:
                 self.db.execute(
                     "DELETE FROM vektoren WHERE abschnitt_id = ?", (abschnitt_id,))
         self.db.execute("DELETE FROM abschnitte WHERE datei_id = ?", (zeile[0],))
+        self.db.execute("DELETE FROM befunde WHERE datei_id = ?", (zeile[0],))
         self.db.execute("DELETE FROM dateien WHERE id = ?", (zeile[0],))
 
     def speichere_datei(
@@ -392,6 +417,133 @@ class Speicher:
             "WHERE a.id = ?", (abschnitt_id,),
         ).fetchone()
         return (z[0], z[1]) if z else None
+
+    # --- Analyse und Bericht (Phase 2) --------------------------------------
+    @staticmethod
+    def _bereich_sql(praefix: str) -> tuple[str, tuple]:
+        return ("substr(d.rel_pfad, 1, ?) = ?", (len(praefix), praefix)) if praefix else ("1 = 1", ())
+
+    def ohne_befund(self, regelstand: str, praefix: str = "") -> list[str]:
+        """Indexpfade, die noch nicht oder mit einem anderen Regelstand analysiert sind."""
+        wo, werte = self._bereich_sql(praefix)
+        return [z[0] for z in self.db.execute(
+            "SELECT d.rel_pfad FROM dateien d LEFT JOIN befunde b ON b.datei_id = d.id "
+            f"WHERE {wo} AND (b.datei_id IS NULL OR b.regelstand != ?) ORDER BY d.rel_pfad",
+            (*werte, regelstand))]
+
+    def mittlerer_vektor(self, rel_pfad: str) -> bytes | None:
+        """Mittel der Abschnittsvektoren einer Datei, auf Länge 1 gebracht (float32)."""
+        if not self.dimension:
+            return None
+        ids = [z[0] for z in self.db.execute(
+            "SELECT a.id FROM abschnitte a JOIN dateien d ON d.id = a.datei_id WHERE d.rel_pfad = ?",
+            (rel_pfad,))]
+        vektoren = []
+        for start in range(0, len(ids), 500):
+            stueck = ids[start:start + 500]
+            platzhalter = ",".join("?" * len(stueck))
+            vektoren += [np.frombuffer(z[0], dtype=np.float32) for z in self.db.execute(
+                f"SELECT vektor FROM vektoren WHERE abschnitt_id IN ({platzhalter})", stueck)]
+        if not vektoren:
+            return None
+        mittel = np.mean(vektoren, axis=0)
+        laenge = float(np.linalg.norm(mittel))
+        if not laenge:
+            return None
+        return (mittel / laenge).astype(np.float32).tobytes()
+
+    def speichere_befund(self, befund: Befund) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO befunde(datei_id, regelstand, vorschlag, gruende, personendaten,"
+                " kennzeichnung, text_hash, signatur, vektor, analysiert) "
+                "SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM dateien WHERE rel_pfad = ?",
+                (befund.regelstand, befund.vorschlag,
+                 json.dumps(list(befund.gruende), ensure_ascii=False),
+                 json.dumps([[f.art, f.anzahl, list(f.seiten), f.beispiel] for f in befund.personendaten],
+                            ensure_ascii=False),
+                 befund.kennzeichnung, befund.text_hash, befund.signatur, befund.vektor,
+                 befund.analysiert, befund.rel_pfad))
+
+    def inventar(self, praefix: str = "") -> list[Inventareintrag]:
+        """Alle Dateien (eines Bereichs) mit ihrem Befund, ohne Signatur und Vektor."""
+        wo, werte = self._bereich_sql(praefix)
+        ergebnis = []
+        for z in self.db.execute(
+            "SELECT d.rel_pfad, d.groesse, d.geaendert, d.seiten, d.quelle, d.sha256, d.fehler,"
+            " b.regelstand, b.vorschlag, b.gruende, b.personendaten, b.kennzeichnung, b.text_hash,"
+            " b.analysiert FROM dateien d LEFT JOIN befunde b ON b.datei_id = d.id "
+            f"WHERE {wo} ORDER BY d.rel_pfad", werte):
+            befund = None
+            if z[7] is not None:
+                befund = Befund(
+                    rel_pfad=z[0], regelstand=z[7], vorschlag=z[8],
+                    gruende=tuple(json.loads(z[9] or "[]")),
+                    personendaten=tuple(Personenfund(f[0], f[1], tuple(f[2]), f[3])
+                                        for f in json.loads(z[10] or "[]")),
+                    kennzeichnung=z[11], text_hash=z[12], analysiert=z[13] or 0.0)
+            ergebnis.append(Inventareintrag(z[0], z[1] or 0, z[2] or 0.0, z[3] or 0, z[4] or "text",
+                                            z[5] or "", z[6], befund))
+        return ergebnis
+
+    def duplikat_merkmale(self, praefix: str = "") -> list[tuple[str, str, int, str | None, bytes | None]]:
+        """Je Datei (Pfad, SHA-256, Größe, Text-Prüfsumme, Signatur) für die Duplikatsuche."""
+        wo, werte = self._bereich_sql(praefix)
+        return [(z[0], z[1] or "", z[2] or 0, z[3], z[4]) for z in self.db.execute(
+            "SELECT d.rel_pfad, d.sha256, d.groesse, b.text_hash, b.signatur FROM dateien d "
+            f"LEFT JOIN befunde b ON b.datei_id = d.id WHERE {wo} AND d.fehler IS NULL "
+            "ORDER BY d.rel_pfad", werte)]
+
+    def befund_vektoren(self, praefix: str = "", nur: list[str] | None = None):
+        """Liefert nach und nach (Pfad, Vektor) für Dateien mit gespeichertem
+        Dokumentvektor. Mit `nur` genau für diese Pfade."""
+        if nur is not None:
+            for start in range(0, len(nur), 500):
+                stueck = nur[start:start + 500]
+                platzhalter = ",".join("?" * len(stueck))
+                for z in self.db.execute(
+                    "SELECT d.rel_pfad, b.vektor FROM dateien d JOIN befunde b ON b.datei_id = d.id "
+                    f"WHERE b.vektor IS NOT NULL AND d.rel_pfad IN ({platzhalter})", stueck):
+                    yield z[0], np.frombuffer(z[1], dtype=np.float32)
+            return
+        wo, werte = self._bereich_sql(praefix)
+        zeiger = self.db.execute(
+            "SELECT d.rel_pfad, b.vektor FROM dateien d JOIN befunde b ON b.datei_id = d.id "
+            f"WHERE {wo} AND b.vektor IS NOT NULL ORDER BY d.rel_pfad", werte)
+        for z in zeiger:
+            yield z[0], np.frombuffer(z[1], dtype=np.float32)
+
+    def schreibe_einstufung(self, einstufung: Einstufung) -> None:
+        """Fügt eine Entscheidung an. Frühere Zeilen bleiben als Verlauf stehen."""
+        if einstufung.ziel not in ("datei", "ordner"):
+            raise ValueError(f"Unbekanntes Ziel: {einstufung.ziel}")
+        with self.db:
+            self.db.execute(
+                "INSERT INTO einstufungen(ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (einstufung.ziel, einstufung.pfad, einstufung.stufe, einstufung.von, einstufung.am,
+                 einstufung.sha256, einstufung.vorschlag, einstufung.anmerkung))
+
+    _EINSTUFUNG_SPALTEN = "ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung"
+
+    def einstufungen(self) -> list[Einstufung]:
+        """Die gültigen Einstufungen: je Ziel die letzte Zeile, ohne zurückgenommene."""
+        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "")
+                for z in self.db.execute(
+                    f"SELECT {self._EINSTUFUNG_SPALTEN} FROM einstufungen WHERE id IN "
+                    "(SELECT MAX(id) FROM einstufungen GROUP BY ziel, pfad) AND stufe IS NOT NULL "
+                    "ORDER BY pfad")]
+
+    def einstufungsverlauf(self, pfad: str | None = None, hoechstens: int = 1000) -> list[Einstufung]:
+        """Alle Entscheidungen, neueste zuerst, auf Wunsch nur zu einem Pfad."""
+        sql = f"SELECT {self._EINSTUFUNG_SPALTEN} FROM einstufungen"
+        werte: list = []
+        if pfad is not None:
+            sql += " WHERE pfad = ?"
+            werte.append(pfad)
+        werte.append(hoechstens)
+        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "")
+                for z in self.db.execute(sql + " ORDER BY id DESC LIMIT ?", werte)]
 
     # --- Windows-Rechte (Phase 3) ---------------------------------------------
     def setze_pfadrechte(self, praefix: str, rechte: dict[str, bytes], gelesen: float) -> dict:

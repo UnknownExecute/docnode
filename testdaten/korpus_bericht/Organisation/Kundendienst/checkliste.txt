@@ -1,0 +1,21 @@
+Checkliste Thermenwartung (Gastherme und Gas-Brennwertgerät)
+Stand 09/2024, für den Kundendienst. Abhaken am Tablet, Protokoll dem Kunden dalassen.
+Vor der Abfahrt
+Dichtungssatz passend zum Gerät eingepackt? Typ steht im Kundenakt.
+Abgasmessgerät kalibriert, Akku geladen, Drucker hat Papier
+Abdeckvlies, Staubsauger, Überschuhe
+Beim Kunden
+Gerät im Betrieb ansehen: Geräusche, Flammenbild, Wasserdruck notieren
+Gas absperren, Gerät stromlos machen
+Brenner ausbauen und reinigen, Elektroden prüfen (Abstand 4 mm)
+Wärmetauscher reinigen, bei Brennwert den Siphon ausspülen
+Dichtungen tauschen, Brennkammer schließen, Dichtheit mit Lecksuchspray prüfen
+Ausdehnungsgefäß: Vordruck messen, Sollwert 0,8 bis 1,0 bar
+Sicherheitsventil anlüften, Wasserdruck auf 1,5 bar einstellen
+Abgasmessung bei Volllast und Kleinlast, Werte ausdrucken
+Raumthermostat und Uhrzeit der Regelung kontrollieren
+Zum Schluss
+Arbeitsplatz sauber verlassen, Verkleidung abwischen
+Prüfbuch für den Rauchfangkehrer ausfüllen
+Mängel dem Kunden zeigen und im Protokoll festhalten
+Unterschrift am Tablet, nächste Wartung in zwölf Monaten vormerken

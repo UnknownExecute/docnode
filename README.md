@@ -22,6 +22,14 @@ Unter Windows: venv mit `.venv\Scripts\activate` aktivieren. Scans und Fotos bra
 werden nur Dateien mit vorhandenem Text durchsucht. Ohne Modell geht `--einbetter keiner`
 (nur Volltext, eigene Indexdatei mit `--db`).
 
+## Klassifizierungsbericht
+
+In der Oberfläche unter „Bericht“, oder auf der Kommandozeile mit `docnode bericht`: Vorschlag
+einer Stufe je Dokument und Ordner (Stufen frei benennbar), erkannte personenbezogene Daten,
+Duplikate, Export als HTML, XLSX, CSV oder Markdown. Die Software schlägt nur vor. Gültig ist,
+was ein Mensch bestätigt, und jede Bestätigung steht mit Name und Zeit im Bericht. Aufbau und
+Grenzen in `docs/architektur.md` (Phase 2), Messung in `docs/messung_synthetisch_bericht.md`.
+
 ## Aus Claude heraus suchen
 
 docnode lässt sich an Claude Desktop oder Claude Code anbinden (MCP). Dann beantwortet Claude

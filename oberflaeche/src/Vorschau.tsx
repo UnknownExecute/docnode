@@ -6,7 +6,13 @@ import type { Treffer, Vorschaudaten } from "./typen";
 
 type Reiter = "text" | "original";
 
-export function Vorschau(props: { treffer: Treffer; frage: string }) {
+/** Was die Vorschau von einem Treffer braucht. Ohne `abschnitt_id` (Aufruf aus dem Bericht)
+ *  gibt es keine Fundstelle. */
+export type Vorschauziel = Pick<Treffer, "pfad" | "name" | "seite" | "seiten" | "seitenwort"> & {
+  abschnitt_id?: number;
+};
+
+export function Vorschau(props: { treffer: Vorschauziel; frage: string }) {
   const { treffer, frage } = props;
   // null: die Seite der Fundstelle; sonst hat der Mensch geblättert
   const [geblaettert, setzeGeblaettert] = useState<number | null>(null);

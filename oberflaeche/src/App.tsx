@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { holeStand, suche } from "./api";
+import { Bericht } from "./Bericht";
 import { mehrzahl, statusText } from "./hilfen";
 import { Ordnerlade } from "./Ordnerlade";
 import { Trefferliste } from "./Trefferliste";
@@ -15,6 +16,13 @@ const SUCHARTEN: { modus: Modus; name: string; hilfe: string }[] = [
   { modus: "vektor", name: "Bedeutung", hilfe: "Findet auch anders formulierte Stellen" },
 ];
 
+type Ansicht = "suche" | "bericht";
+
+const ANSICHTEN: { ansicht: Ansicht; name: string; hilfe: string }[] = [
+  { ansicht: "suche", name: "Suche", hilfe: "In den Dokumenten suchen" },
+  { ansicht: "bericht", name: "Bericht", hilfe: "Klassifizierung, personenbezogene Daten und Duplikate" },
+];
+
 const BEISPIELE = [
   "Kündigungsfrist Mietvertrag",
   "Was hat die Wartung der Heizung gekostet?",
@@ -22,6 +30,7 @@ const BEISPIELE = [
 ];
 
 export function App() {
+  const [ansicht, setzeAnsicht] = useState<Ansicht>("suche");
   const [stand, setzeStand] = useState<Stand | null>(null);
   const [dienstWeg, setzeDienstWeg] = useState(false);
   const [eingabe, setzeEingabe] = useState("");
@@ -106,7 +115,7 @@ export function App() {
   const aktuell = treffer[nummer];
 
   function tasteImHauptbereich(ereignis: KeyboardEvent) {
-    if (ladeOffen || treffer.length === 0) return;
+    if (ansicht !== "suche" || ladeOffen || treffer.length === 0) return;
     if (ereignis.key !== "ArrowDown" && ereignis.key !== "ArrowUp") return;
     const ziel = ereignis.target as HTMLElement;
     // In der Vorschau bleiben die Pfeiltasten beim Text (Rollen).
@@ -146,7 +155,22 @@ export function App() {
         <div className="marke" aria-label="docnode">
           docnode
         </div>
-        <form className="suche" role="search" onSubmit={sucheSofort}>
+        <div className="suchart ansichtwahl" role="radiogroup" aria-label="Bereich">
+          {ANSICHTEN.map((a) => (
+            <button
+              key={a.ansicht}
+              type="button"
+              role="radio"
+              aria-checked={ansicht === a.ansicht}
+              title={a.hilfe}
+              onClick={() => setzeAnsicht(a.ansicht)}
+            >
+              {a.name}
+            </button>
+          ))}
+        </div>
+        {ansicht === "bericht" && <div className="kopf-luecke" />}
+        <form className="suche" role="search" onSubmit={sucheSofort} hidden={ansicht !== "suche"}>
           <input
             ref={suchfeld}
             type="search"
@@ -223,6 +247,8 @@ export function App() {
             </button>
             <p className="zusage">Quellordner werden nur gelesen. Nichts verlässt diesen Rechner.</p>
           </div>
+        ) : ansicht === "bericht" ? (
+          <Bericht quellordner={stand?.ordner ?? []} />
         ) : !frage ? (
           <div className="leerzustand">
             <h1>Suchen Sie in Ihren Dokumenten</h1>

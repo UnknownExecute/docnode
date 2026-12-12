@@ -1,4 +1,5 @@
-"""Kommandozeile: docnode modell-laden | indexieren | suchen | auswerten | dienst | mcp."""
+"""Kommandozeile: docnode modell-laden | indexieren | suchen | auswerten | bericht | einstufen |
+klassifizierung | bericht-auswerten | dienst | mcp."""
 
 from __future__ import annotations
 
@@ -51,6 +52,37 @@ def _parser() -> argparse.ArgumentParser:
     a.add_argument("--kennzeichnung", default="",
                    help='Datengrundlage im Bericht nennen, z. B. "synthetischer Korpus"')
     a.add_argument("--ziel", type=float, default=0.8, help="Zielwert Top 5 (Standard 0.8)")
+
+    b = befehle.add_parser("bericht", help="Klassifizierungsbericht: Vorschlag je Dokument und Ordner, "
+                                           "personenbezogene Daten, Duplikate")
+    b.add_argument("--db", default=STANDARD_DB)
+    b.add_argument("--format", choices=["md", "html", "csv", "xlsx"], default=None,
+                   help="Standard: nach der Endung von --ausgabe, sonst md")
+    b.add_argument("--ausgabe", default=None, metavar="DATEI",
+                   help="Bericht in diese Datei schreiben (ohne: Markdown auf die Standardausgabe)")
+    b.add_argument("--ordner", default=None, metavar="KENNUNG", help="Nur dieser Quellordner")
+    b.add_argument("--kennzeichnung", default="",
+                   help='Datengrundlage im Bericht nennen, z. B. "synthetischer Korpus"')
+
+    e = befehle.add_parser("einstufen", help="Stufe für eine Datei oder einen Ordner bestätigen "
+                                             "(Entscheidung eines Menschen, wird mit Namen vermerkt)")
+    e.add_argument("pfad", help="Indexpfad der Datei oder des Ordners, wie im Bericht")
+    e.add_argument("stufe", help='Name oder Kennung der Stufe, „vorschlag“ übernimmt den Vorschlag, '
+                                 '„-“ nimmt die Einstufung zurück')
+    e.add_argument("--db", default=STANDARD_DB)
+    e.add_argument("--als-ordner", action="store_true", help="Der Pfad ist ein Ordner")
+    e.add_argument("--anmerkung", default="")
+
+    kl = befehle.add_parser("klassifizierung", help="Stufen und Regeln als JSON zeigen oder laden")
+    kl.add_argument("--db", default=STANDARD_DB)
+    kl.add_argument("--laden", default=None, metavar="DATEI", help="Stufen und Regeln aus dieser JSON-Datei")
+
+    ba = befehle.add_parser("bericht-auswerten", help="Vorschläge, Erkennung und Duplikate gegen eine "
+                                                      "Erwartungsdatei messen")
+    ba.add_argument("--erwartung", default="testdaten/einstufung.csv")
+    ba.add_argument("--db", default=STANDARD_DB)
+    ba.add_argument("--bericht", default=None, help="Messung zusätzlich als Markdown-Datei speichern")
+    ba.add_argument("--kennzeichnung", default="")
 
     d = befehle.add_parser("dienst", help="Lokalen Dienst mit Web-Oberfläche starten")
     d.add_argument("--db", default=STANDARD_DIENST_DB)
@@ -202,6 +234,89 @@ def _dienst(args) -> int:
     return 0
 
 
+def _phase2(args, speicher) -> int:
+    """Bericht, Einstufung, Stufen und Regeln. Liest und schreibt nur den Index."""
+    import json
+
+    from . import analyse, bericht, einstufung, klassifizierung, quellen
+    from .pipeline import pruefe_trennung
+    from .rechte import angemeldeter_benutzer
+
+    if args.befehl == "klassifizierung":
+        if args.laden:
+            try:
+                schema = klassifizierung.aus_dict(json.loads(Path(args.laden).read_text(encoding="utf-8")))
+                klassifizierung.schreibe(speicher, schema)
+            except (OSError, ValueError) as fehler:  # SchemaFehler ist ein ValueError
+                print(f"Nicht übernommen: {fehler}", file=sys.stderr)
+                return 2
+        print(json.dumps(klassifizierung.als_dict(klassifizierung.lies(speicher)),
+                         ensure_ascii=False, indent=2))
+        return 0
+
+    if args.befehl == "einstufen":
+        schema = klassifizierung.lies(speicher)
+        try:
+            uebernehmen = args.stufe == "vorschlag"
+            stufe = None if args.stufe in ("-", "vorschlag") else einstufung.finde_stufe(schema, args.stufe)
+            n = einstufung.setze(speicher, angemeldeter_benutzer(),
+                                 "ordner" if args.als_ordner else "datei", [args.pfad], stufe,
+                                 vorschlag_uebernehmen=uebernehmen, anmerkung=args.anmerkung)
+        except einstufung.EinstufungsFehler as fehler:
+            print(fehler, file=sys.stderr)
+            return 2
+        print("Vermerkt." if n else "Nichts geändert, diese Einstufung gilt schon.")
+        return 0
+
+    analysiert = analyse.analysiere(speicher)
+    if analysiert:
+        print(f"{analysiert} Dateien analysiert.", file=sys.stderr)
+
+    if args.befehl == "bericht-auswerten":
+        from . import auswertung_bericht
+
+        if not Path(args.erwartung).is_file():
+            print(f"Erwartungsdatei {args.erwartung} nicht gefunden.", file=sys.stderr)
+            return 2
+        text = auswertung_bericht.bericht_text(
+            speicher, auswertung_bericht.lies_erwartung(Path(args.erwartung)),
+            kennzeichnung=args.kennzeichnung)
+        print(text)
+        if args.bericht:
+            Path(args.bericht).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.bericht).write_text(text, encoding="utf-8")
+        return 0
+
+    kennungen = [o.kennung for o in quellen.lies(speicher)]
+    if args.ordner and args.ordner not in kennungen:
+        print(f"Unbekannter Ordner: {args.ordner}. Im Index stehen: "
+              f"{', '.join(kennungen) or 'keine Quellordner mit Kennung'}.", file=sys.stderr)
+        return 2
+    format = args.format or (Path(args.ausgabe).suffix.lstrip(".").lower() if args.ausgabe else "md")
+    if format not in bericht.FORMATE:
+        print(f"Unbekanntes Format „{format}“. Möglich sind: {', '.join(bericht.FORMATE)}.", file=sys.stderr)
+        return 2
+    if format == "xlsx" and not args.ausgabe:
+        print("Für XLSX bitte --ausgabe DATEI angeben.", file=sys.stderr)
+        return 2
+    if args.ausgabe:  # Regel: Im Quellordner wird nichts abgelegt.
+        try:
+            for ordner in quellen.lies(speicher):
+                pruefe_trennung(Path(ordner.pfad), Path(args.ausgabe))
+        except ValueError as fehler:
+            print(fehler, file=sys.stderr)
+            return 2
+    inhalt, _, _ = bericht.exportiere(
+        bericht.erstelle(speicher, args.ordner, kennzeichnung_daten=args.kennzeichnung), format)
+    if args.ausgabe:
+        Path(args.ausgabe).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.ausgabe).write_bytes(inhalt)
+        print(f"Bericht liegt unter {args.ausgabe}")
+    else:
+        print(inhalt.decode("utf-8"))
+    return 0
+
+
 def _einbetter_zum_index(speicher):
     name = speicher.einbetter_name
     if name == "keiner":
@@ -275,6 +390,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Index {args.db} nicht gefunden. Zuerst `docnode indexieren` ausführen.", file=sys.stderr)
         return 2
     speicher = Speicher(args.db)
+    if args.befehl in ("bericht", "einstufen", "klassifizierung", "bericht-auswerten"):
+        return _phase2(args, speicher)
     einbetter = _einbetter_zum_index(speicher)
 
     if args.befehl == "suchen":
