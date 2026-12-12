@@ -19,8 +19,8 @@ wenn die Dateien auf SMB-Freigaben liegen und die Gruppen aus Active Directory o
 4. Im Zweifel zeigt die Prüfung nichts: fehlende, kaputte oder zu alte Rechte, unbekannte oder
    gesperrte Konten und unbekannte Eintragsarten führen zu „kein Treffer“.
 
-Offen sind drei Dinge, die sich nur an einer echten Windows-Domäne klären lassen (Abschnitt
-„Tests bei dir“), und zwei Entscheidungen (Abschnitt „Entscheidungen“).
+Offen sind Punkte, die sich nur an einer echten Windows-Domäne klären lassen (Abschnitt
+„Tests bei dir“). Die beiden Grundsatzfragen sind entschieden (Abschnitt „Entscheidungen“).
 
 ## Was getestet ist und was nur aus Dokumentation stammt
 
@@ -249,13 +249,14 @@ In allen drei Fällen gehen die Treffertexte an Anthropic, wie heute bei der lok
 
 ## Entscheidungen
 
-1. **Regel 2 („kein Netzwerkzugriff zur Laufzeit“) braucht für Phase 3 eine Ausnahme.** Der Abgleich
-   muss mit Dateiserver und Verzeichnis im Firmennetz sprechen. Vorschlag: wie bei der Cloud-OCR ein
-   eigener Hilfsprozess, der nur die eingetragenen Server erreicht, der Hauptprozess bleibt gesperrt.
-   Bis das entschieden ist, liegt aller Code mit Netzwerk unter `werkzeuge/rechtetest/` und ist kein
-   Teil von docnode. Die Prüfung selbst (`acl.py`, `rechte.py`, `speicher.py`) kommt ohne Netz aus.
-2. **Strenge Prüfung als Standard?** Sie zeigt verschobene Dateien in verschlossenen Ordnern nicht an,
-   obwohl Windows den Zugriff über den vollen Pfad erlauben würde. Der Prototyp ist streng.
+Von Dominik am 12.12.2026 entschieden:
+
+1. **Der Rechteabgleich darf in Phase 3 mit Dateiserver und Verzeichnis im Firmennetz sprechen**, als
+   getrennter Hilfsprozess wie bei der Cloud-OCR. Der Hauptprozess bleibt gesperrt. Gebaut ist der
+   Hilfsprozess noch nicht: Bis dahin liegt der Code mit Netzwerk unter `werkzeuge/rechtetest/`.
+   Die Prüfung selbst (`acl.py`, `rechte.py`, `speicher.py`) kommt ohne Netz aus.
+2. **Die strenge Prüfung bleibt Standard.** Verschobene Dateien in verschlossenen Ordnern erscheinen
+   nicht in der Suche, auch wenn Windows den Zugriff über den vollen Pfad erlauben würde.
 
 ## Tests bei dir
 

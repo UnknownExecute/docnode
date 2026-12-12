@@ -22,6 +22,9 @@ der Machbarkeitstest zur Rechteprüfung für Windows-Freigaben (Phase 3) in `doc
    Die Claude-Anbindung (`docnode mcp`) ist kein Netzwerkzugriff von docnode, der Prozess bleibt
    gesperrt. Aber ihre Antworten gehen über Claude an Anthropic. Sie startet deshalb nur mit
    `--an-claude-freigeben`, ist kein Teil des Dienstes und öffnet den Index nur lesend.
+   Für Phase 3 entschieden (12.12.2026): Der Rechteabgleich darf als eigener Hilfsprozess mit
+   Dateiserver (SMB) und Verzeichnis (LDAP) im Firmennetz sprechen, nur mit den eingetragenen
+   Servern. Der Hauptprozess bleibt gesperrt. Gebaut ist dieser Hilfsprozess noch nicht.
 3. **Python, jede Stufe als eigenes Modul mit Tests.** Neue Funktion heißt neuer Test.
 4. **Die Module reden nur über die Typen in `src/docnode/typen.py` miteinander.**
    SQL steht ausschließlich in `speicher.py`.
@@ -82,8 +85,9 @@ docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichn
 - Rechteprüfung (Prototyp für Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung`
   filtert damit aus dem Index, im Zweifel immer Nein. Rechte und Konten schreibt ein Abgleich in den
   Index (`speicher.setze_pfadrechte`, `setze_freigaberechte`, `setze_verzeichniskonto`). Code, der dafür
-  mit Dateiserver oder Verzeichnis spricht, liegt nur unter `werkzeuge/rechtetest/` und ist kein Teil
-  von docnode, solange Regel 2 dafür keine Ausnahme hat. Nach Änderungen an `acl.py` oder `rechte.py`
+  mit Dateiserver oder Verzeichnis spricht, liegt bisher nur unter `werkzeuge/rechtetest/`. In docnode
+  selbst gehört er in einen eigenen Hilfsprozess (Regel 2). Die strenge Prüfung (auch die Ordner über
+  der Datei müssen lesbar sein) ist der Standard und bleibt es. Nach Änderungen an `acl.py` oder `rechte.py`
   den Gesamttest gegen Samba laufen lassen (`docs/rechtepruefung.md`, Abschnitt Testumgebung).
   Zahlen daraus immer als „gegen Samba“ kennzeichnen, nicht als Windows.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.
