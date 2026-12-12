@@ -8,9 +8,12 @@ Umfang und Aufbau stehen in `docs/architektur.md`.
 1. **Quellordner werden nur gelesen, nie verändert.** Dateien nur im Modus `rb` öffnen.
    Index, Modelle und OCR-Zwischendateien liegen außerhalb des Quellordners
    (`pipeline.pruefe_trennung` erzwingt das).
-2. **Kein Netzwerkzugriff zur Laufzeit.** Die einzige Ausnahme ist `docnode modell-laden`
-   (`einbettung.lade_modell`). Alle anderen Befehle rufen zuerst `netzsperre.sperren()` auf.
-   Keine Telemetrie, keine Cloud-Dienste.
+2. **Kein Netzwerkzugriff zur Laufzeit.** Ausnahmen sind nur `docnode modell-laden`
+   (`einbettung.lade_modell`) und die Cloud-OCR, wenn sie mit `--ocr-quelle claude`
+   ausdrücklich eingeschaltet ist. Alle anderen Befehle rufen zuerst `netzsperre.sperren()` auf,
+   und auch bei Cloud-OCR bleibt der Hauptprozess gesperrt: Nur der Hilfsprozess
+   `ocr_claude.py` spricht mit der Anthropic-API. Standard ist `lokal`. Keine Telemetrie,
+   keine weiteren Cloud-Dienste, kein Schlüssel im Repository oder im Index.
 3. **Python, jede Stufe als eigenes Modul mit Tests.** Neue Funktion heißt neuer Test.
 4. **Die Module reden nur über die Typen in `src/docnode/typen.py` miteinander.**
    SQL steht ausschließlich in `speicher.py`.
@@ -25,12 +28,14 @@ Umfang und Aufbau stehen in `docs/architektur.md`.
 uv venv --python 3.12 .venv && . .venv/bin/activate
 uv pip install -e ".[dev]"            # ohne Modell
 uv pip install -e ".[dev,modell]"     # mit BGE-M3 (zieht PyTorch nach)
+uv pip install -e ".[dev,cloud]"      # mit Anthropic-Bibliothek für --ocr-quelle claude
 # Systempakete: tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng ghostscript
 
 pytest -q                             # alle Tests (OCR-Tests überspringen sich ohne Tesseract)
 
 docnode modell-laden                  # einmalig, braucht huggingface.co
 docnode indexieren korpus             # Standard: --db index/docnode.db --einbetter bge-m3
+docnode indexieren korpus --ocr-quelle claude   # Cloud-OCR, braucht ANTHROPIC_API_KEY oder `ant auth login`
 docnode suchen "Kündigungsfrist Lagerhalle"
 docnode auswerten --fragen fragen.csv --bericht docs/messung.md
 
@@ -46,4 +51,8 @@ docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichn
   Modell für Tests. Beide sagen nichts über die Bedeutungssuche.
 - Ein Index merkt sich seinen Einbetter. Für einen anderen Einbetter eine neue Indexdatei nehmen.
 - Tesseract-Prozesse laufen mit `OMP_THREAD_LIMIT=1`, sonst blockieren sie sich gegenseitig.
+- Die OCR verarbeitet mehrere Dateien gleichzeitig (`ocr.ocr_parallel`, `--ocr-jobs` begrenzt die Kerne).
+  Der Durchsatz der OCR ist deshalb die vergangene Zeit (`ocr_wand_sekunden`), nicht die Summe je Datei.
+- Cloud-OCR: Die Tests in `tests/test_ocr_claude.py` laufen ohne Schlüssel gegen einen Ersatzserver
+  auf 127.0.0.1. Welche Dateien an die API gingen, steht in `dateien.ocr_quelle`.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

@@ -145,8 +145,14 @@ def bericht_text(speicher: Speicher, fragen: list[Frage], ergebnisse: list[Ergeb
     lauf = s["letzter_lauf"]
     z.append("| Schritt | Menge | Dauer | Pro Minute |")
     z.append("| --- | --- | --- | --- |")
-    z.append(f"| OCR (nur Seiten ohne Textschicht) | {s['ocr_seiten']} Seiten in {s['ocr_dateien']} Dateien "
-             f"| {s['ocr_sekunden']:.1f} s | {_pm(s['ocr_seiten'], s['ocr_sekunden'])} Seiten |")
+    if lauf and lauf.get("ocr_wand_sekunden"):
+        # Dateien laufen gleichzeitig, deshalb zählt die vergangene Zeit des letzten Laufs.
+        woher = "Claude, Cloud" if lauf.get("ocr_quelle") == "claude" else f"lokal, {lauf.get('ocr_kerne')} Kerne"
+        z.append(f"| OCR (nur Seiten ohne Textschicht; {woher}) | {lauf['ocr_seiten']} Seiten im letzten Lauf "
+                 f"| {lauf['ocr_wand_sekunden']:.1f} s | {_pm(lauf['ocr_seiten'], lauf['ocr_wand_sekunden'])} Seiten |")
+    else:
+        z.append(f"| OCR (nur Seiten ohne Textschicht) | {s['ocr_seiten']} Seiten in {s['ocr_dateien']} Dateien "
+                 f"| {s['ocr_sekunden']:.1f} s | {_pm(s['ocr_seiten'], s['ocr_sekunden'])} Seiten |")
     z.append(f"| Text lesen (PDF/Office) | {s['seiten']} Seiten | {s['text_sekunden']:.1f} s "
              f"| {_pm(s['seiten'], s['text_sekunden'])} Seiten |")
     if s["einbett_sekunden"] > 0:
@@ -160,6 +166,9 @@ def bericht_text(speicher: Speicher, fragen: list[Frage], ergebnisse: list[Ergeb
                  f"| {lauf['gesamt_sekunden']:.1f} s | {_pm(lauf['seiten'], lauf['gesamt_sekunden'])} Seiten |")
         z.append(f"\nGemessen auf {lauf['kerne']} Prozessorkernen ({lauf['rechner'] or 'unbekannt'}), "
                  "ohne Grafikkarte.")
+    if s.get("cloud_dateien"):
+        z.append(f"\n**Cloud:** Die Seiten ohne Textschicht von {s['cloud_dateien']} Dateien wurden zur "
+                 "Texterkennung an die Anthropic-API gesendet.")
     if s["fehler"]:
         z.append(f"\n{s['fehler']} Dateien mit Fehler:")
         z.extend(f"- {p}: {f}" for p, f in speicher.fehlerliste())

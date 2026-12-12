@@ -20,6 +20,8 @@ dependencies = [
 [project.optional-dependencies]
 # Einbettungsmodell BGE-M3 (groß, zieht PyTorch nach)
 modell = ["sentence-transformers>=3", "huggingface_hub>=0.25"]
+# OCR über die Anthropic-API (Cloud, nur mit --ocr-quelle claude)
+cloud = ["anthropic>=2.20"]
 # Tests und Erzeugung des synthetischen Korpus
 dev = ["pytest>=8", "reportlab>=4", "pillow>=10", "img2pdf>=0.5"]
 
@@ -33,5 +35,6 @@ where = ["src"]
 testpaths = ["tests"]
 markers = [
     "ocr: braucht tesseract und ocrmypdf",
+    "cloud: braucht die Bibliothek anthropic (kein Schlüssel, kein Internet)",
     "modell: braucht das lokal abgelegte Modell BGE-M3",
 ]

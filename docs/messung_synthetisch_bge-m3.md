@@ -9,8 +9,8 @@ Index: 94 Dateien, 144 Seiten, 211 Abschnitte, Einbetter: bge-m3. Fragen: 80.
 | Suche | Top 1 | Top 5 | Top 10 | Antwortzeit Median |
 | --- | --- | --- | --- | --- |
 | volltext | 49% | 51% | 55% | 0 ms |
-| vektor | 74% | 88% | 95% | 131 ms |
-| hybrid | 65% | 88% | 95% | 127 ms |
+| vektor | 74% | 88% | 95% | 129 ms |
+| hybrid | 65% | 88% | 95% | 134 ms |
 
 Ziel der Phase 0: mindestens 80% in den Top 5 (hybrid: 88%, erreicht).
 
@@ -25,10 +25,10 @@ Ziel der Phase 0: mindestens 80% in den Top 5 (hybrid: 88%, erreicht).
 
 | Schritt | Menge | Dauer | Pro Minute |
 | --- | --- | --- | --- |
-| OCR (nur Seiten ohne Textschicht) | 40 Seiten in 34 Dateien | 105.2 s | 23 Seiten |
-| Text lesen (PDF/Office) | 144 Seiten | 1.7 s | 5.087 Seiten |
-| Einbettung (bge-m3) | 211 Abschnitte, 144 Seiten | 103.6 s | 83 Seiten, 122 Abschnitte |
-| Gesamter letzter Lauf | 144 Seiten, 94 Dateien | 212.0 s | 41 Seiten |
+| OCR (nur Seiten ohne Textschicht; lokal, 4 Kerne) | 40 Seiten im letzten Lauf | 41.1 s | 58 Seiten |
+| Text lesen (PDF/Office) | 144 Seiten | 0.6 s | 13.550 Seiten |
+| Einbettung (bge-m3) | 211 Abschnitte, 144 Seiten | 102.0 s | 85 Seiten, 124 Abschnitte |
+| Gesamter letzter Lauf | 144 Seiten, 94 Dateien | 144.1 s | 60 Seiten |
 
 Gemessen auf 4 Prozessorkernen (x86_64), ohne Grafikkarte.
 
@@ -74,4 +74,12 @@ Ränge schlugen den ersten Platz der Vektorsuche.
 - Einbettung: 83 Seiten bzw. 122 Abschnitte pro Minute auf 4 Kernen ohne Grafikkarte
   (Stapelgröße 8, Abschnitte dateiweise). Dazu kommen einmalig rund 80 Sekunden für den Start
   des Modells. Eine Suchanfrage braucht rund 130 ms, fast alles davon für die Einbettung der Frage.
-- OCR läuft weiter dateiweise nacheinander (23 Seiten pro Minute).
+- OCR: Seit 2026-12-12 laufen mehrere Dateien gleichzeitig. Auf demselben Korpus und Rechner
+  (40 Seiten ohne Textschicht in 34 Dateien, 4 Kerne) stieg der Durchsatz von 23 auf 58 Seiten
+  pro Minute, der gesamte Lauf mit Einbettung von 41 auf 60 Seiten pro Minute. Der erkannte Text
+  ist Zeichen für Zeichen gleich geblieben, die Trefferquoten deshalb auch. Der Faktor 2,5 statt 4
+  liegt daran, dass jede Datei gut 1 Sekunde festen Aufwand hat und sich die vier Kerne bei voller
+  Last gegenseitig bremsen. Die Scans sind hier sauber und fast alle einseitig; echte Scans
+  brauchen je Seite eher länger.
+- Die OCR-Quelle `claude` (Cloud) ist in dieser Messung nicht enthalten. Sie ist nur gegen einen
+  Ersatzserver getestet.

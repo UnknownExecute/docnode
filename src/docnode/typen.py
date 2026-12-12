@@ -46,3 +46,13 @@ class Treffer:
     text: str
     punkte: float
     quellen: dict[str, int] = field(default_factory=dict)  # Rang je Teilsuche
+
+
+@dataclass
+class OcrErgebnis:
+    """Ergebnis der OCR für eine Datei. Bei `fehler` sind die Seiten leer."""
+
+    seiten: list[Seite]
+    ocr_seiten: int = 0
+    sekunden: float = 0.0
+    fehler: str | None = None

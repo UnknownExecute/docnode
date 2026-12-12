@@ -8,6 +8,8 @@ from pathlib import Path
 
 from . import netzsperre
 from .einbettung import STANDARD_MODELLPFAD, erzeuge_einbetter
+from .ocr import CLAUDE_MODELL, claude_installiert
+from .ocr import QUELLEN as OCR_QUELLEN
 
 STANDARD_DB = "index/docnode.db"
 
@@ -25,7 +27,13 @@ def _parser() -> argparse.ArgumentParser:
     i.add_argument("--einbetter", choices=["bge-m3", "hash", "keiner"], default="bge-m3")
     i.add_argument("--modell", default=str(STANDARD_MODELLPFAD))
     i.add_argument("--ohne-ocr", action="store_true")
-    i.add_argument("--ocr-jobs", type=int, default=None, help="Prozessorkerne für OCR (Standard: alle)")
+    i.add_argument("--ocr-jobs", type=int, default=None,
+                   help="Prozessorkerne für die OCR, verteilt auf mehrere Dateien (Standard: alle)")
+    i.add_argument("--ocr-quelle", choices=list(OCR_QUELLEN), default="lokal",
+                   help="lokal (Standard, Tesseract) oder claude (Cloud: sendet Seiten ohne "
+                        "Textschicht an die Anthropic-API)")
+    i.add_argument("--claude-modell", default=CLAUDE_MODELL,
+                   help=f"Modell für --ocr-quelle claude (Standard: {CLAUDE_MODELL})")
     i.add_argument("--leise", action="store_true")
 
     s = befehle.add_parser("suchen", help="Im Index suchen")
@@ -70,6 +78,14 @@ def main(argv: list[str] | None = None) -> int:
         from .pipeline import indexiere, pruefe_trennung
 
         pruefe_trennung(Path(args.ordner), Path(args.db))
+        if args.ocr_quelle == "claude" and not args.ohne_ocr:
+            if not claude_installiert():
+                print('Für --ocr-quelle claude fehlt die Bibliothek anthropic. '
+                      'Installieren mit: uv pip install -e ".[cloud]"', file=sys.stderr)
+                return 2
+            print("ACHTUNG, Cloud-OCR aktiv: Seiten ohne Textschicht werden zur Texterkennung an die "
+                  f"Anthropic-API gesendet (Modell {args.claude_modell}). Alles andere bleibt lokal.",
+                  flush=True)
         einbetter = erzeuge_einbetter(args.einbetter, Path(args.modell))
         speicher = Speicher(
             args.db,
@@ -83,12 +99,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[{nummer}] {info.rel_pfad}: {stand}", flush=True)
 
         b = indexiere(Path(args.ordner), speicher, einbetter,
-                      mit_ocr=not args.ohne_ocr, ocr_jobs=args.ocr_jobs, fortschritt=fortschritt)
+                      mit_ocr=not args.ohne_ocr, ocr_jobs=args.ocr_jobs, ocr_quelle=args.ocr_quelle,
+                      ocr_modell=args.claude_modell, fortschritt=fortschritt)
         print(
             f"\n{b.dateien_gesamt} Dateien: {b.dateien_neu} verarbeitet, "
             f"{b.dateien_unveraendert} unverändert, {b.dateien_entfernt} entfernt, "
             f"{b.dateien_fehler} mit Fehler.\n"
-            f"{b.seiten} Seiten (davon {b.ocr_seiten} per OCR), {b.abschnitte} Abschnitte "
+            f"{b.seiten} Seiten (davon {b.ocr_seiten} per OCR, Quelle {b.ocr_quelle}), {b.abschnitte} Abschnitte "
             f"in {b.gesamt_sekunden:.1f} s.\n"
             f"Seiten pro Minute: gesamt {b.seiten_pro_minute or '–'}, "
             f"OCR {b.ocr_seiten_pro_minute or '–'}, Einbettung {b.einbett_seiten_pro_minute or '–'}."
