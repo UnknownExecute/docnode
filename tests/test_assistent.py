@@ -59,6 +59,7 @@ def test_nachricht_nennt_datei_und_seite():
     assert '<fundstelle nummer="1" datei="korpus/vertraege/Dokument1.docx">' in nachricht
     assert '<fundstelle nummer="2" datei="korpus/rechnung_holz.pdf" seite="2">' in nachricht
     assert "Zahlbar binnen 14 Tagen" in nachricht and nachricht.endswith("Frage: Wie lange ist die Frist?")
+    assert nachricht.startswith("Frage: Wie lange ist die Frist?\n\nFundstellen:")
 
 
 @pytest.mark.parametrize("roh, text, nummern", [
@@ -675,6 +676,7 @@ def test_messung_des_assistenten(dienst_index: Path, modellserver, tmp_path: Pat
     bericht = tmp_path / "aus" / "messung.md"
     assert cli.main(["assistent-auswerten", "--fragen", str(csv), "--db", str(dienst_index),
                      "--sprachmodell-adresse", adresse, "--art", "wortgleich", "--bericht", str(bericht),
+                     "--jede", "2", "--versatz", "0",
                      "--kennzeichnung", "Testordner"]) == 0
     netzsperre.freigeben()
     assert "Fragen: 1." in bericht.read_text(encoding="utf-8") and "Testordner" in capsys.readouterr().out

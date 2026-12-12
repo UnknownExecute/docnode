@@ -140,6 +140,8 @@ def _parser() -> argparse.ArgumentParser:
     _assistent_angaben(fa, "--sprachmodell", mit_aus=False)
     fa.add_argument("--art", default=None, help="Nur Fragen dieser Art (z. B. umschrieben)")
     fa.add_argument("--jede", type=int, default=1, metavar="N", help="Nur jede N-te Frage (Standard: alle)")
+    fa.add_argument("--versatz", type=int, default=0, metavar="N",
+                    help="Mit --jede: bei der N-ten Frage beginnen (0 oder 1 bei --jede 2 ergibt zwei Hälften)")
     fa.add_argument("--bericht", default=None, help="Messung zusätzlich als Markdown-Datei speichern")
     fa.add_argument("--kennzeichnung", default="")
     fa.add_argument("--umgebung", default="", help='Angabe zur Hardware für den Bericht')
@@ -285,7 +287,7 @@ def _assistent_auswerten(args, auskunft, modell, cloud_stufen) -> int:
     from .rechte import angemeldeter_benutzer
 
     fragen = [f for f in lies_fragen(Path(args.fragen)) if not args.art or f.art == args.art]
-    fragen = fragen[:: max(1, args.jede)]
+    fragen = fragen[max(0, args.versatz):: max(1, args.jede)]
     if not fragen:
         print(f"Keine Fragen in {args.fragen}.", file=sys.stderr)
         return 2
