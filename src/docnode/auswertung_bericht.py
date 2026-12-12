@@ -91,8 +91,14 @@ def werte_aus(speicher: Speicher, erwartung: list[Erwartung]) -> dict:
             modell["verbunden_zu_niedrig"] += schema.rang(zusammen) < schema.rang(soll[pfad])
 
     # --- personenbezogene Daten je Art (auf Dokumentebene) ---
+    # Eine Art, die in der ganzen Erwartung nicht vorkommt, wurde dort nicht geführt
+    # (ältere Erwartungen kennen „name“ nicht). Sie wird nicht gewertet, sonst gälte
+    # jeder richtige Fund als falsch.
+    gefuehrt = {a for e in lesbar for a in e.personendaten}
     arten = {}
     for art in personendaten.ARTEN:
+        if art not in gefuehrt:
+            continue
         erwartet = {e.datei for e in lesbar if art in e.personendaten}
         gefunden = {e.datei for e in lesbar if any(f.art == art for f in dokumente[e.datei].personendaten)}
         if erwartet or gefunden:
@@ -100,7 +106,9 @@ def werte_aus(speicher: Speicher, erwartung: list[Erwartung]) -> dict:
                           "richtig": len(erwartet & gefunden),
                           "verfehlt": sorted(erwartet - gefunden), "zuviel": sorted(gefunden - erwartet)}
     mit_soll = {e.datei for e in lesbar if e.personendaten}
-    mit_ist = {e.datei for e in lesbar if dokumente[e.datei].personendaten}
+    mit_ist = {e.datei for e in lesbar
+               if any(f.art in gefuehrt for f in dokumente[e.datei].personendaten)}
+    nicht_gefuehrt = sorted({f.art for e in lesbar for f in dokumente[e.datei].personendaten} - gefuehrt)
 
     # --- Duplikate (Paare) ---
     soll_gruppen: dict[str, list[str]] = {}
@@ -122,7 +130,7 @@ def werte_aus(speicher: Speicher, erwartung: list[Erwartung]) -> dict:
         "stufe": {"richtig": richtig, "zu_niedrig": zu_niedrig, "zu_hoch": zu_hoch,
                   "verwechslung": verwechslung, "daneben": daneben},
         "modell": modell,
-        "arten": arten,
+        "arten": arten, "nicht_gefuehrt": nicht_gefuehrt,
         "dokumente_mit_daten": {"erwartet": len(mit_soll), "gefunden": len(mit_ist),
                                 "richtig": len(mit_soll & mit_ist)},
         "duplikate": {"erwartet": len(soll_paare), "gefunden": len(ist_paare),
@@ -186,6 +194,9 @@ def bericht_text(speicher: Speicher, erwartung: list[Erwartung], kennzeichnung: 
         z.append(f"| {personendaten.bezeichnung(art)} | {w['erwartet']} | {w['gefunden']} | {w['richtig']} | "
                  f"{_anteil(w['richtig'], w['erwartet'])} | {_anteil(w['richtig'], w['gefunden'])} |")
     z.append("")
+    if e["nicht_gefuehrt"]:
+        z += ["Nicht gewertet, weil die Erwartung diese Arten nicht führt: "
+              + ", ".join(personendaten.bezeichnung(a) for a in e["nicht_gefuehrt"]) + ".", ""]
 
     du = e["duplikate"]
     z += ["## Duplikate (Paare von Dateien)", "",

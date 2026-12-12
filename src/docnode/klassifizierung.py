@@ -19,7 +19,7 @@ from . import personendaten
 from .typen import Klassifizierungsschema, Personenfund, Regel, Seite, Stufe
 
 META_SCHLUESSEL = "klassifizierung"
-ANALYSE_VERSION = 2  # erhöhen, wenn sich die Erkennung ändert: dann wird neu analysiert
+ANALYSE_VERSION = 3  # erhöhen, wenn sich die Erkennung ändert: dann wird neu analysiert
 REGELARTEN = ("pfad", "text", "personendaten")
 
 # Vergleich mit bestätigten Dokumenten
@@ -52,7 +52,7 @@ STANDARD = Klassifizierungsschema(
               "streng_vertraulich"),
         Regel("personendaten", ("besonders", "sozialversicherung", "entgelt", "zugangsdaten"),
               "streng_vertraulich"),
-        Regel("personendaten", ("hoch",), "vertraulich"),
+        Regel("personendaten", ("hoch", "wohnanschrift"), "vertraulich"),
         Regel("pfad", ("*vertrag", "*verträge", "*vertraege", "buchhaltung", "*rechnung*", "bank",
                        "steuer", "steuern", "finanz*", "kunde", "kunden", "kalkulation*", "angebot*",
                        "versicherung*", "lieferant*", "geschäftsführung", "geschaeftsfuehrung",

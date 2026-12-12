@@ -86,3 +86,20 @@ def test_schwere_und_bezeichnung():
     assert personendaten.schwere("email") == "normal"
     assert personendaten.bezeichnung("iban").startswith("Bankverbindung")
     assert set(personendaten.SCHWEREN) == {s for _, s in personendaten.ARTEN.values()}
+
+
+def test_namen_und_anschriften_kommen_dazu():
+    gefunden = arten("Herrn\nLukas Reisinger\nMühlbachstraße 22\n4633 Oberweidach\n\nSehr geehrter Herr Reisinger,")
+    assert gefunden["wohnanschrift"] == 1
+    assert gefunden["name"] == 2  # „Lukas Reisinger“ und „Reisinger“ sind verschiedene Schreibweisen
+    fund = next(f for f in personendaten.finde([Seite(1, "Frau Maria Stockinger")]) if f.art == "name")
+    assert "Stockinger" not in fund.beispiel and personendaten.schwere("name") == "normal"
+
+
+def test_abrechnung_ohne_waehrung_und_steuer_id_in_spalte():
+    text = ("Lohnabrechnung Oktober 2026\nLohnart Bezeichnung Betrag\n1000 Gehalt Werkstattleiter 4.620,00\n"
+            "Steuer-ID SV-Nummer\n41256390970 13 150872 H 198")
+    gefunden = arten(text)
+    assert "entgelt" in gefunden and "steuer_id" in gefunden
+    assert "entgelt" not in arten("Lohnabrechnung: Bitte bis Freitag die Stunden melden.")
+    assert "steuer_id" not in arten("Kundennummer 41256390970")

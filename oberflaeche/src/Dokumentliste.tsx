@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Auswahlleiste } from "./Auswahlleiste";
 import { holeBerichtsdokumente } from "./api";
 import type { Einstufen, Lenken } from "./Bericht";
 import {
@@ -22,11 +23,13 @@ function Dokument(props: {
   dokument: Berichtsdokument;
   stufen: Stufe[];
   gesperrt: boolean;
+  ausgewaehlt: boolean;
+  waehle: (ausgewaehlt: boolean) => void;
   einstufen: (pfade: string[], stufe: string | null | "vorschlag") => void;
   lenken: (pfade: string[], aenderung: Lenkungsaenderung) => void;
   zeigeVorschau: (dokument: Berichtsdokument) => void;
 }) {
-  const { dokument: d, stufen, gesperrt, einstufen, lenken, zeigeVorschau } = props;
+  const { dokument: d, stufen, gesperrt, ausgewaehlt, waehle, einstufen, lenken, zeigeVorschau } = props;
   // Vom Ordner Geerbtes lässt sich nur am Ordner ändern, am Dokument nur durch eine eigene Angabe ersetzen.
   const eigen = d.lenkung_von === null;
   const ueberOrdner = eigen ? "" : ` (über Ordner ${d.lenkung_von})`;
@@ -37,6 +40,13 @@ function Dokument(props: {
     <li className={d.abweichung ? "karte dokument mit-hinweis" : "karte dokument"}>
       <div className="dokument-angaben">
         <p className="karten-kopf">
+          <input
+            type="checkbox"
+            className="auswahl-haken"
+            aria-label={`${d.name} auswählen`}
+            checked={ausgewaehlt}
+            onChange={(e) => waehle(e.target.checked)}
+          />
           <button type="button" className="verweis dokument-name" onClick={() => zeigeVorschau(d)}>
             {d.name}
           </button>
@@ -186,6 +196,7 @@ export function Dokumentliste(props: {
   const [fehler, setzeFehler] = useState<string | null>(null);
   const [beschaeftigt, setzeBeschaeftigt] = useState(false);
   const [rueckfrage, setzeRueckfrage] = useState(false);
+  const [auswahl, setzeAuswahl] = useState<ReadonlySet<string>>(new Set());
 
   const filter: Dokumentfilter = { ordner, pfad, vorschlag, status, art, nur };
   const schluessel = JSON.stringify(filter);
@@ -202,6 +213,9 @@ export function Dokumentliste(props: {
       .then((daten) => {
         geladen.current = { schluessel, anzahl: daten.dokumente.length };
         setzeDokumente(daten.dokumente);
+        // Ausgewählt bleibt nur, was noch angezeigt wird: Niemand entscheidet über Unsichtbares.
+        const sichtbar = new Set(daten.dokumente.map((d) => d.pfad));
+        setzeAuswahl((alt) => new Set([...alt].filter((p) => sichtbar.has(p))));
         setzeGesamt(daten.gesamt);
         setzeFehler(null);
         setzeLaedt(false);
@@ -234,16 +248,36 @@ export function Dokumentliste(props: {
 
   async function einstufen(pfade: string[], stufe: string | null | "vorschlag") {
     setzeBeschaeftigt(true);
-    setzeFehler(await props.einstufen("datei", pfade, stufe));
+    const meldung = await props.einstufen("datei", pfade, stufe);
+    setzeFehler(meldung);
     setzeBeschaeftigt(false);
     setzeRueckfrage(false);
+    return meldung;
   }
 
   async function lenken(pfade: string[], aenderung: Lenkungsaenderung) {
     setzeBeschaeftigt(true);
-    setzeFehler(await props.lenken("datei", pfade, aenderung));
+    const meldung = await props.lenken("datei", pfade, aenderung);
+    setzeFehler(meldung);
     setzeBeschaeftigt(false);
+    return meldung;
   }
+
+  function waehle(pfad: string, ausgewaehlt: boolean) {
+    setzeAuswahl((alt) => {
+      const neu = new Set(alt);
+      if (ausgewaehlt) neu.add(pfad);
+      else neu.delete(pfad);
+      return neu;
+    });
+  }
+
+  /** Nach einer gelungenen Sammelaktion ist die Auswahl erledigt, nach einem Fehler bleibt sie stehen. */
+  async function fuerAuswahl(aktion: Promise<string | null>) {
+    if ((await aktion) === null) setzeAuswahl(new Set());
+  }
+
+  const gewaehlte = dokumente.filter((d) => auswahl.has(d.pfad));
 
   const offene = dokumente.filter((d) => d.status === "offen" && d.vorschlag);
   const gefiltert = !!(vorschlag || status || nur || art || pfad);
@@ -324,6 +358,13 @@ export function Dokumentliste(props: {
             : `${dokumente.length} von ${mehrzahl(gesamt, "Dokument", "Dokumenten")} angezeigt`}
           {laedt && gesamt !== null && " · lädt …"}
         </span>
+        <button
+          type="button"
+          disabled={dokumente.length === 0 || gewaehlte.length === dokumente.length}
+          onClick={() => setzeAuswahl(new Set(dokumente.map((d) => d.pfad)))}
+        >
+          Alle angezeigten auswählen
+        </button>
         {!rueckfrage && (
           <button
             type="button"
@@ -356,6 +397,17 @@ export function Dokumentliste(props: {
         </div>
       )}
 
+      {gewaehlte.length > 0 && (
+        <Auswahlleiste
+          dokumente={gewaehlte}
+          stufen={stufen}
+          gesperrt={beschaeftigt}
+          einstufen={(pfade, stufe) => void fuerAuswahl(einstufen(pfade, stufe))}
+          lenken={(pfade, aenderung) => void fuerAuswahl(lenken(pfade, aenderung))}
+          hebeAuf={() => setzeAuswahl(new Set())}
+        />
+      )}
+
       {fehler && (
         <p className="meldung fehler" role="alert">
           {fehler}
@@ -371,6 +423,8 @@ export function Dokumentliste(props: {
             dokument={d}
             stufen={stufen}
             gesperrt={beschaeftigt}
+            ausgewaehlt={auswahl.has(d.pfad)}
+            waehle={(ausgewaehlt) => waehle(d.pfad, ausgewaehlt)}
             einstufen={(pfade, stufe) => void einstufen(pfade, stufe)}
             lenken={(pfade, aenderung) => void lenken(pfade, aenderung)}
             zeigeVorschau={zeigeVorschau}

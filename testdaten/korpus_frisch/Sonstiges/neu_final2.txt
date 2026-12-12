@@ -1,0 +1,40 @@
+zugänge büro (stand sept 26) - NICHT WEITERGEBEN
+
+WLAN Büro
+Netz: AHW-Buero
+Kennwort: Zirbe#Hobel-1987!
+
+WLAN Gäste (Ausstellung)
+Netz: AHW-Gast
+Kennwort: willkommen2026
+
+Lohnprogramm / Steuerberater-Portal
+Benutzer: buchhaltung@achental-holzwerkstaetten.de
+Passwort: Kr8!mbach-Eiche77
+Smartcard-PIN: 482915
+
+Onlinebanking Kreissparkasse
+Anmeldename: achental-hw
+PIN: 73026
+TAN kommt aufs Firmenhandy im Tresor
+
+Homepage Verwaltung
+Benutzer: admin
+Passwort: Holz4Wurm!grassau
+
+Alarmanlage Halle 1
+Code scharf/unscharf: 2580
+Errichter anrufen bei Fehlalarm, Nummer am Bedienteil
+
+Tankkarten
+Bus 1 PIN 4471, Bus 2 PIN 9036, LKW PIN 1207
+
+CNC Fernwartung
+User: service
+PW: bSolid-Rover#16
+
+Postfach info@ auf dem Tablet in der Ausstellung
+info@achental-holzwerkstaetten.de
+Passwort: Achental-Info-2025
+
+Schlüsseltresor Meisterbüro: Zahl steht NICHT hier, nur mündlich beim Chef
