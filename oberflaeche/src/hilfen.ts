@@ -170,3 +170,29 @@ export function verschiebe<T>(liste: T[], stelle: number, schritt: number): T[] 
   [neu[stelle], neu[ziel]] = [neu[ziel], neu[stelle]];
   return neu;
 }
+
+// --- Freigabe und Prüfdatum -----------------------------------------------------
+
+/** Tag "JJJJ-MM-TT" als "TT.MM.JJJJ". Anderes bleibt stehen, wie es ist. */
+export function formatiereTag(tag: string | null | undefined): string {
+  if (!tag) return "";
+  const teile = /^(\d{4})-(\d{2})-(\d{2})$/.exec(tag);
+  return teile ? `${teile[3]}.${teile[2]}.${teile[1]}` : tag;
+}
+
+/** Der heutige Tag nach der Uhr des Rechners als "JJJJ-MM-TT". */
+export function heutigerTag(jetzt: Date = new Date()): string {
+  const zwei = (x: number) => String(x).padStart(2, "0");
+  return `${jetzt.getFullYear()}-${zwei(jetzt.getMonth() + 1)}-${zwei(jetzt.getDate())}`;
+}
+
+/** Überfällig ist ein Prüfdatum, das vor heute liegt (so rechnet auch der Dienst). */
+export function istUeberfaellig(pruefdatum: string | null | undefined, heute: string = heutigerTag()): boolean {
+  return !!pruefdatum && pruefdatum < heute;
+}
+
+/** "freigegeben von eva am 12.12.2026" oder "nicht freigegeben". */
+export function freigabeText(von: string | null | undefined, am: number | null | undefined): string {
+  if (!von) return "nicht freigegeben";
+  return am ? `freigegeben von ${von} am ${formatiereDatum(am)}` : `freigegeben von ${von}`;
+}

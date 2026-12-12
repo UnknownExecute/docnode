@@ -178,7 +178,8 @@ def test_export_formate(speicher):
     inhalt, typ, name = bericht.exportiere(b, "xlsx")
     mappe = openpyxl.load_workbook(io.BytesIO(inhalt))
     assert mappe.sheetnames == ["Grundlage", "Überblick", "Stufen", "Ordner", "Hinweise", "Daten nach Art",
-                                "Personenbezogene Daten", "Duplikate", "Dokumente", "Verlauf"]
+                                "Personenbezogene Daten", "Duplikate", "Dokumente", "Verlauf",
+                                "Verlauf Freigabe"]
     assert mappe["Dokumente"].max_row == 7 and name == "klassifizierungsbericht_2023-11-14.xlsx"
     assert "spreadsheetml" in typ
     with pytest.raises(ValueError):

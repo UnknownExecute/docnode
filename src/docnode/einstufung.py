@@ -40,6 +40,7 @@ def setze(
     vorschlag_uebernehmen: bool = False,
     anmerkung: str = "",
     jetzt: float | None = None,
+    herkunft: str = "docnode",
 ) -> int:
     """Legt für die genannten Dateien oder Ordner eine Stufe fest.
 
@@ -84,6 +85,7 @@ def setze(
             continue  # nichts zu ändern, der Verlauf soll keine Wiederholungen sammeln
         speicher.schreibe_einstufung(Einstufung(
             ziel=ziel, pfad=pfad, stufe=neu, von=benutzer.name, am=zeit,
-            sha256=pruefsummen.get(pfad), vorschlag=bekannt[pfad], anmerkung=anmerkung))
+            sha256=pruefsummen.get(pfad), vorschlag=bekannt[pfad], anmerkung=anmerkung,
+            herkunft=herkunft))
         geschrieben += 1
     return geschrieben

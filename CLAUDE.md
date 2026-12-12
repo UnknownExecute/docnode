@@ -64,6 +64,8 @@ docnode mcp --db index/dienst.db --an-claude-freigeben [--ordner KENNUNG]
 docnode bericht --db index/docnode.db --ausgabe bericht.html    # auch .xlsx, .csv, .md
 docnode einstufen Personal "streng vertraulich" --als-ordner    # Entscheidung eines Menschen
 docnode klassifizierung [--laden schema.json]                   # Stufen und Regeln als JSON
+docnode lenken Personal --als-ordner --freigeben --pruefdatum 31.12.2027   # Freigabe und Prüfdatum
+docnode lenkung-import liste.csv --quelle "Name der Quelle" [--nur-pruefen]  # aus anderem Programm
 
 # Synthetischer Korpus (liegt fertig unter testdaten/)
 python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
@@ -97,6 +99,10 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   laufen lassen und mit `docs/messung_synthetisch_bericht.md` vergleichen. `testdaten/korpus`
   bleibt die Messlatte der Suche und wird dafür nicht verändert. Der Bericht trägt keine
   Klartextwerte personenbezogener Daten und landet nie im Quellordner.
+- Lenkung: Je Dokument Vertraulichkeit (= bestätigte Stufe), Freigabe und Prüfdatum. Freigabe und
+  Prüfdatum stehen in `lenkung` (nur anfügen, `lenkung.py`). Angaben aus einem anderen Programm
+  kommen nur über `lenkung.importiere` herein und tragen dessen Namen als `herkunft`. Eine feste
+  Anbindung an ein bestimmtes Programm gibt es bewusst nicht.
 - Rechteprüfung (Prototyp für Phase 3): `acl.py` rechnet Windows-Zugriffslisten nach, `rechte.AclPruefung`
   filtert damit aus dem Index, im Zweifel immer Nein. Rechte und Konten schreibt ein Abgleich in den
   Index (`speicher.setze_pfadrechte`, `setze_freigaberechte`, `setze_verzeichniskonto`). Code, der dafür

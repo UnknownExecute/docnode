@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { Duplikatliste } from "./Duplikatliste";
 import { Einstufungsverlauf } from "./Einstufungsverlauf";
-import { DUPLIKATE, KLASSIFIZIERUNG, mockeDienst, VERLAUF } from "./testdaten";
+import { DUPLIKATE, KLASSIFIZIERUNG, LENKUNGSVERLAUF, mockeDienst, VERLAUF } from "./testdaten";
 
 afterEach(cleanup);
 
@@ -39,7 +39,7 @@ describe("Einstufungsverlauf", () => {
   }
 
   it("lädt erst beim Aufklappen und zeigt Entscheidung und Rücknahme", async () => {
-    const aufrufe = mockeDienst({ "GET api/einstufung/verlauf": VERLAUF });
+    const aufrufe = mockeDienst({ "GET api/einstufung/verlauf": VERLAUF, "GET api/lenkung/verlauf": LENKUNGSVERLAUF });
     render(<Einstufungsverlauf ordner="" stand={0} stufen={KLASSIFIZIERUNG.stufen} />);
     expect(aufrufe).toHaveLength(0);
     klappeAuf();
@@ -53,7 +53,7 @@ describe("Einstufungsverlauf", () => {
   });
 
   it("zeigt bei gewähltem Quellordner nur dessen Einträge", async () => {
-    mockeDienst({ "GET api/einstufung/verlauf": VERLAUF });
+    mockeDienst({ "GET api/einstufung/verlauf": VERLAUF, "GET api/lenkung/verlauf": LENKUNGSVERLAUF });
     render(<Einstufungsverlauf ordner="korpus" stand={0} stufen={KLASSIFIZIERUNG.stufen} />);
     klappeAuf();
     await screen.findByText("korpus/Personal");

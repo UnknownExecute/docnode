@@ -8,6 +8,7 @@ afterEach(cleanup);
 
 function zeige(angaben: { pfad?: string | null; stand?: number } = {}) {
   const einstufen = vi.fn(async () => null as string | null);
+  const lenken = vi.fn(async () => null as string | null);
   const zeigeVorschau = vi.fn();
   const teile = (stand: number) => (
     <Dokumentliste
@@ -18,11 +19,12 @@ function zeige(angaben: { pfad?: string | null; stand?: number } = {}) {
       setzePfad={() => {}}
       stand={stand}
       einstufen={einstufen}
+      lenken={lenken}
       zeigeVorschau={zeigeVorschau}
     />
   );
   const { rerender } = render(teile(angaben.stand ?? 0));
-  return { einstufen, zeigeVorschau, neuLaden: (stand: number) => rerender(teile(stand)) };
+  return { einstufen, lenken, zeigeVorschau, neuLaden: (stand: number) => rerender(teile(stand)) };
 }
 
 function karte(name: string) {

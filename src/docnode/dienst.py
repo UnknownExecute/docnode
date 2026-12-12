@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, abgleich, analyse, bericht, einstufung, klassifizierung, ocr, personendaten, quellen, vorschau
+from . import __version__, abgleich, analyse, bericht, einstufung, klassifizierung, lenkung, ocr, personendaten, quellen, vorschau
 from .einbettung import STANDARD_MODELLPFAD, BgeM3Einbetter, Einbetter, HashEinbetter, erzeuge_einbetter
 from .pipeline import indexiere
 from .quellen import QuellenFehler
@@ -500,6 +500,8 @@ class Dienst:
                                "seiten": list(f.seiten), "beispiel": f.beispiel}
                               for f in d.personendaten],
             "duplikat": d.duplikat,
+            "freigegeben_von": d.freigegeben_von, "freigegeben_am": d.freigegeben_am,
+            "pruefdatum": d.pruefdatum, "lenkung_von": d.lenkung_von, "herkunft": d.herkunft,
         }
 
     def bericht(self, ordner: str | None = None) -> dict:
@@ -518,6 +520,8 @@ class Dienst:
                 "bestaetigt_von": o.bestaetigt_von, "bestaetigt_am": o.bestaetigt_am,
                 "mit_personendaten": o.mit_personendaten, "offen": o.offen,
                 "abweichungen": o.abweichungen,
+                "freigegeben_von": o.freigegeben_von, "freigegeben_am": o.freigegeben_am,
+                "pruefdatum": o.pruefdatum, "lenkung_von": o.lenkung_von,
             } for o in b.ordner],
         }
 
@@ -544,6 +548,11 @@ class Dienst:
             dokumente = [d for d in dokumente if d.personendaten]
         elif nur == "duplikate":
             dokumente = [d for d in dokumente if d.duplikat]
+        elif nur == "ohne_freigabe":
+            dokumente = [d for d in dokumente if d.stufe is not None and d.freigegeben_von is None]
+        elif nur == "pruefung_faellig":
+            heute = time.strftime("%Y-%m-%d")
+            dokumente = [d for d in dokumente if d.pruefdatum is not None and d.pruefdatum < heute]
         elif nur == "fehler":
             dokumente = [d for d in dokumente if d.fehler]
         return {"gesamt": len(dokumente), "versatz": versatz,
@@ -575,11 +584,28 @@ class Dienst:
                 vorschlag_uebernehmen=vorschlag_uebernehmen, anmerkung=anmerkung)
         return {"geschrieben": geschrieben}
 
+    def lenken(self, ziel: str, pfade: list[str], *, freigabe: str | None = None,
+               pruefdatum: str | None = None, anmerkung: str = "") -> dict:
+        """Trägt Freigabe und Prüfdatum für den angemeldeten Benutzer ein. Wirft
+        lenkung.LenkungsFehler."""
+        with self._db_sperre:
+            geschrieben = lenkung.setze(self._speicher, angemeldeter_benutzer(), ziel, pfade,
+                                        freigabe=freigabe, pruefdatum=pruefdatum, anmerkung=anmerkung)
+        return {"geschrieben": geschrieben}
+
+    def lenkungsverlauf(self, pfad: str | None = None) -> list[dict]:
+        with self._db_sperre:
+            verlauf = self._speicher.lenkungsverlauf(pfad, hoechstens=500)
+        return [{"ziel": l.ziel, "pfad": l.pfad, "freigegeben_von": l.freigegeben_von,
+                 "freigegeben_am": l.freigegeben_am, "pruefdatum": l.pruefdatum, "von": l.von,
+                 "am": l.am, "herkunft": l.herkunft, "anmerkung": l.anmerkung} for l in verlauf]
+
     def einstufungsverlauf(self, pfad: str | None = None) -> list[dict]:
         with self._db_sperre:
             verlauf = self._speicher.einstufungsverlauf(pfad, hoechstens=500)
         return [{"ziel": e.ziel, "pfad": e.pfad, "stufe": e.stufe, "von": e.von, "am": e.am,
-                 "vorschlag": e.vorschlag, "anmerkung": e.anmerkung} for e in verlauf]
+                 "vorschlag": e.vorschlag, "anmerkung": e.anmerkung, "herkunft": e.herkunft}
+                for e in verlauf]
 
     def datei_pfad(self, pfad: str) -> Path | None:
         """Der Ort der Originaldatei, aber nur für Dateien, die im Index stehen

@@ -73,6 +73,25 @@ def _parser() -> argparse.ArgumentParser:
     e.add_argument("--als-ordner", action="store_true", help="Der Pfad ist ein Ordner")
     e.add_argument("--anmerkung", default="")
 
+    le = befehle.add_parser("lenken", help="Freigabe und Prüfdatum für eine Datei oder einen Ordner eintragen")
+    le.add_argument("pfad", help="Indexpfad der Datei oder des Ordners, wie im Bericht")
+    le.add_argument("--db", default=STANDARD_DB)
+    le.add_argument("--als-ordner", action="store_true", help="Der Pfad ist ein Ordner")
+    freigabe = le.add_mutually_exclusive_group()
+    freigabe.add_argument("--freigeben", action="store_true", help="Freigabe durch den angemeldeten Benutzer")
+    freigabe.add_argument("--freigabe-zuruecknehmen", action="store_true")
+    le.add_argument("--pruefdatum", default=None, metavar="DATUM",
+                    help='Nächste Prüfung fällig am (JJJJ-MM-TT oder TT.MM.JJJJ), "-" löscht es')
+    le.add_argument("--anmerkung", default="")
+
+    li = befehle.add_parser("lenkung-import", help="Vertraulichkeit, Freigabe und Prüfdatum aus einer "
+                                                   "CSV-Datei einlesen (z. B. Export eines anderen Programms)")
+    li.add_argument("datei", help="CSV mit den Spalten pfad, ziel, vertraulichkeit, freigegeben_von, "
+                                  "freigegeben_am, pruefdatum (nur pfad ist Pflicht)")
+    li.add_argument("--quelle", required=True, help="Name der Quelle, steht danach an jeder Angabe")
+    li.add_argument("--db", default=STANDARD_DB)
+    li.add_argument("--nur-pruefen", action="store_true", help="Nichts schreiben, nur melden")
+
     kl = befehle.add_parser("klassifizierung", help="Stufen und Regeln als JSON zeigen oder laden")
     kl.add_argument("--db", default=STANDARD_DB)
     kl.add_argument("--laden", default=None, metavar="DATEI", help="Stufen und Regeln aus dieser JSON-Datei")
@@ -254,6 +273,38 @@ def _phase2(args, speicher) -> int:
                          ensure_ascii=False, indent=2))
         return 0
 
+    if args.befehl == "lenken":
+        from . import lenkung
+
+        freigabe = "erteilen" if args.freigeben else ("zuruecknehmen" if args.freigabe_zuruecknehmen else None)
+        pruefdatum = "" if args.pruefdatum == "-" else args.pruefdatum
+        try:
+            n = lenkung.setze(speicher, angemeldeter_benutzer(), "ordner" if args.als_ordner else "datei",
+                              [args.pfad], freigabe=freigabe, pruefdatum=pruefdatum, anmerkung=args.anmerkung)
+        except lenkung.LenkungsFehler as fehler:
+            print(fehler, file=sys.stderr)
+            return 2
+        print("Vermerkt." if n else "Nichts geändert, diese Angaben gelten schon.")
+        return 0
+
+    if args.befehl == "lenkung-import":
+        from . import lenkung
+
+        try:
+            e = lenkung.importiere(speicher, angemeldeter_benutzer(), Path(args.datei), args.quelle,
+                                   nur_pruefen=args.nur_pruefen)
+        except lenkung.LenkungsFehler as fehler:
+            print(fehler, file=sys.stderr)
+            return 2
+        wort = "würden übernommen" if args.nur_pruefen else "übernommen"
+        print(f"{e['zeilen']} Zeilen gelesen. {e['einstufungen']} Stufen und {e['lenkungen']} Angaben zu "
+              f"Freigabe oder Prüfdatum {wort}, {len(e['fehler'])} Zeilen mit Fehler.")
+        if e["nicht_verwendete_spalten"]:
+            print("Nicht verwendete Spalten: " + ", ".join(e["nicht_verwendete_spalten"]))
+        for f in e["fehler"][:50]:
+            print(f"  Zeile {f['zeile']}: {f['fehler']}", file=sys.stderr)
+        return 1 if e["fehler"] else 0
+
     if args.befehl == "einstufen":
         schema = klassifizierung.lies(speicher)
         try:
@@ -390,7 +441,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Index {args.db} nicht gefunden. Zuerst `docnode indexieren` ausführen.", file=sys.stderr)
         return 2
     speicher = Speicher(args.db)
-    if args.befehl in ("bericht", "einstufen", "klassifizierung", "bericht-auswerten"):
+    if args.befehl in ("bericht", "einstufen", "klassifizierung", "bericht-auswerten", "lenken",
+                       "lenkung-import"):
         return _phase2(args, speicher)
     einbetter = _einbetter_zum_index(speicher)
 

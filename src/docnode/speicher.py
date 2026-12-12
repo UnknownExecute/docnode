@@ -25,6 +25,7 @@ from .typen import (
     Einstufung,
     IndexAbschnitt,
     Inventareintrag,
+    Lenkung,
     Personenfund,
     Rechtestand,
     Verzeichniskonto,
@@ -70,6 +71,17 @@ CREATE TABLE IF NOT EXISTS einstufungen (
     sha256 TEXT, vorschlag TEXT, anmerkung TEXT
 );
 CREATE INDEX IF NOT EXISTS einstufungen_ziel ON einstufungen(ziel, pfad, id);
+-- Lenkung: Freigabe und Prüfdatum je Datei oder Ordner. Ebenfalls nur angefügt.
+-- `herkunft` ist 'docnode' oder der Name der Quelle, aus der eingelesen wurde.
+CREATE TABLE IF NOT EXISTS lenkung (
+    id INTEGER PRIMARY KEY,
+    ziel TEXT NOT NULL, pfad TEXT NOT NULL,
+    freigegeben_von TEXT, freigegeben_am REAL,
+    pruefdatum TEXT,             -- JJJJ-MM-TT
+    von TEXT NOT NULL, am REAL NOT NULL,
+    sha256 TEXT, herkunft TEXT NOT NULL DEFAULT 'docnode', anmerkung TEXT
+);
+CREATE INDEX IF NOT EXISTS lenkung_ziel ON lenkung(ziel, pfad, id);
 -- Windows-Rechte (Phase 3). Viele Dateien teilen sich dieselbe Beschreibung, sie steht
 -- deshalb nur einmal da. `rel_pfad` ist ein Indexpfad, bei Ordnern mit '/' am Ende.
 CREATE TABLE IF NOT EXISTS rechte_beschreibungen (
@@ -137,6 +149,8 @@ class Speicher:
         # Ältere Indexdateien kennen die Spalte noch nicht.
         if "ocr_quelle" not in {z[1] for z in self.db.execute("PRAGMA table_info(dateien)")}:
             self.db.execute("ALTER TABLE dateien ADD COLUMN ocr_quelle TEXT")
+        if "herkunft" not in {z[1] for z in self.db.execute("PRAGMA table_info(einstufungen)")}:
+            self.db.execute("ALTER TABLE einstufungen ADD COLUMN herkunft TEXT NOT NULL DEFAULT 'docnode'")
 
         vorhanden = self.meta("einbetter")
         if einbetter_name is not None:
@@ -519,16 +533,16 @@ class Speicher:
             raise ValueError(f"Unbekanntes Ziel: {einstufung.ziel}")
         with self.db:
             self.db.execute(
-                "INSERT INTO einstufungen(ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO einstufungen(ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung,"
+                " herkunft) VALUES (?,?,?,?,?,?,?,?,?)",
                 (einstufung.ziel, einstufung.pfad, einstufung.stufe, einstufung.von, einstufung.am,
-                 einstufung.sha256, einstufung.vorschlag, einstufung.anmerkung))
+                 einstufung.sha256, einstufung.vorschlag, einstufung.anmerkung, einstufung.herkunft))
 
-    _EINSTUFUNG_SPALTEN = "ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung"
+    _EINSTUFUNG_SPALTEN = "ziel, pfad, stufe, von, am, sha256, vorschlag, anmerkung, herkunft"
 
     def einstufungen(self) -> list[Einstufung]:
         """Die gültigen Einstufungen: je Ziel die letzte Zeile, ohne zurückgenommene."""
-        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "")
+        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "", z[8] or "docnode")
                 for z in self.db.execute(
                     f"SELECT {self._EINSTUFUNG_SPALTEN} FROM einstufungen WHERE id IN "
                     "(SELECT MAX(id) FROM einstufungen GROUP BY ziel, pfad) AND stufe IS NOT NULL "
@@ -542,8 +556,43 @@ class Speicher:
             sql += " WHERE pfad = ?"
             werte.append(pfad)
         werte.append(hoechstens)
-        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "")
+        return [Einstufung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7] or "", z[8] or "docnode")
                 for z in self.db.execute(sql + " ORDER BY id DESC LIMIT ?", werte)]
+
+    # --- Lenkung: Freigabe und Prüfdatum ----------------------------------------
+    _LENKUNG_SPALTEN = ("ziel, pfad, freigegeben_von, freigegeben_am, pruefdatum, von, am, sha256,"
+                        " herkunft, anmerkung")
+
+    @staticmethod
+    def _lenkung(z) -> Lenkung:
+        return Lenkung(z[0], z[1], z[2], z[3], z[4], z[5], z[6], z[7], z[8] or "docnode", z[9] or "")
+
+    def schreibe_lenkung(self, lenkung: Lenkung) -> None:
+        """Fügt eine Angabe an. Frühere Zeilen bleiben als Verlauf stehen."""
+        if lenkung.ziel not in ("datei", "ordner"):
+            raise ValueError(f"Unbekanntes Ziel: {lenkung.ziel}")
+        with self.db:
+            self.db.execute(
+                f"INSERT INTO lenkung({self._LENKUNG_SPALTEN}) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (lenkung.ziel, lenkung.pfad, lenkung.freigegeben_von, lenkung.freigegeben_am,
+                 lenkung.pruefdatum, lenkung.von, lenkung.am, lenkung.sha256, lenkung.herkunft,
+                 lenkung.anmerkung))
+
+    def lenkungen(self) -> list[Lenkung]:
+        """Die gültigen Angaben: je Ziel die letzte Zeile, ohne leere."""
+        return [self._lenkung(z) for z in self.db.execute(
+            f"SELECT {self._LENKUNG_SPALTEN} FROM lenkung WHERE id IN "
+            "(SELECT MAX(id) FROM lenkung GROUP BY ziel, pfad) "
+            "AND (freigegeben_von IS NOT NULL OR pruefdatum IS NOT NULL) ORDER BY pfad")]
+
+    def lenkungsverlauf(self, pfad: str | None = None, hoechstens: int = 1000) -> list[Lenkung]:
+        sql = f"SELECT {self._LENKUNG_SPALTEN} FROM lenkung"
+        werte: list = []
+        if pfad is not None:
+            sql += " WHERE pfad = ?"
+            werte.append(pfad)
+        werte.append(hoechstens)
+        return [self._lenkung(z) for z in self.db.execute(sql + " ORDER BY id DESC LIMIT ?", werte)]
 
     # --- Windows-Rechte (Phase 3) ---------------------------------------------
     def setze_pfadrechte(self, praefix: str, rechte: dict[str, bytes], gelesen: float) -> dict:

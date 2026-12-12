@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { holeBerichtsdokumente } from "./api";
-import type { Einstufen } from "./Bericht";
-import { formatiereDatum, formatiereGroesse, mehrzahl, ordnerAnzeige, stufenName } from "./hilfen";
+import type { Einstufen, Lenken } from "./Bericht";
+import {
+  formatiereDatum, formatiereGroesse, formatiereTag, freigabeText, istUeberfaellig, mehrzahl, ordnerAnzeige,
+  stufenName,
+} from "./hilfen";
+import { Lenkungsaktionen } from "./Lenkungsaktionen";
 import type {
-  Berichtsdokument, Datenart, Dokumentfilter, Einstufungsstatus, NurFilter, Stufe,
+  Berichtsdokument, Datenart, Dokumentfilter, Einstufungsstatus, Lenkungsaenderung, NurFilter, Stufe,
 } from "./typen";
 
 const SEITE = 100; // so viele Dokumente je Abruf
@@ -19,9 +23,13 @@ function Dokument(props: {
   stufen: Stufe[];
   gesperrt: boolean;
   einstufen: (pfade: string[], stufe: string | null | "vorschlag") => void;
+  lenken: (pfade: string[], aenderung: Lenkungsaenderung) => void;
   zeigeVorschau: (dokument: Berichtsdokument) => void;
 }) {
-  const { dokument: d, stufen, gesperrt, einstufen, zeigeVorschau } = props;
+  const { dokument: d, stufen, gesperrt, einstufen, lenken, zeigeVorschau } = props;
+  // Vom Ordner Geerbtes lässt sich nur am Ordner ändern, am Dokument nur durch eine eigene Angabe ersetzen.
+  const eigen = d.lenkung_von === null;
+  const ueberOrdner = eigen ? "" : ` (über Ordner ${d.lenkung_von})`;
   const [wahl, setzeWahl] = useState<string | null>(null);
   const gewaehlt = wahl ?? d.stufe ?? d.vorschlag ?? stufen[0]?.kennung ?? "";
 
@@ -67,6 +75,31 @@ function Dokument(props: {
             </>
           )}
         </p>
+
+        <p>
+          <span className="angabe">Freigabe:</span>{" "}
+          {d.freigegeben_von ? (
+            <>
+              {freigabeText(d.freigegeben_von, d.freigegeben_am)}
+              <span className="angabe">{ueberOrdner}</span>
+            </>
+          ) : (
+            <span className={d.status === "offen" ? "angabe" : "offen"}>nicht freigegeben</span>
+          )}
+        </p>
+        <p>
+          <span className="angabe">Prüfdatum:</span>{" "}
+          {d.pruefdatum ? (
+            <>
+              {formatiereTag(d.pruefdatum)}
+              {istUeberfaellig(d.pruefdatum) && <span className="kennzeichen faellig">überfällig</span>}
+              <span className="angabe">{ueberOrdner}</span>
+            </>
+          ) : (
+            <span className="angabe">keines</span>
+          )}
+        </p>
+        {d.herkunft && <p className="angabe">eingelesen aus {d.herkunft}</p>}
 
         {d.personendaten.length > 0 && (
           <ul className="personendaten" aria-label="Erkannte personenbezogene Daten">
@@ -118,6 +151,13 @@ function Dokument(props: {
             Zurücknehmen
           </button>
         )}
+        <Lenkungsaktionen
+          name={d.name}
+          freigegeben={eigen && !!d.freigegeben_von}
+          pruefdatum={eigen ? d.pruefdatum : null}
+          gesperrt={gesperrt}
+          lenken={(aenderung) => lenken([d.pfad], aenderung)}
+        />
       </div>
     </li>
   );
@@ -132,6 +172,7 @@ export function Dokumentliste(props: {
   setzePfad: (pfad: string | null) => void;
   stand: number;
   einstufen: Einstufen;
+  lenken: Lenken;
   zeigeVorschau: (dokument: Berichtsdokument) => void;
 }) {
   const { stufen, arten, ordner, pfad, setzePfad, stand, zeigeVorschau } = props;
@@ -198,6 +239,12 @@ export function Dokumentliste(props: {
     setzeRueckfrage(false);
   }
 
+  async function lenken(pfade: string[], aenderung: Lenkungsaenderung) {
+    setzeBeschaeftigt(true);
+    setzeFehler(await props.lenken("datei", pfade, aenderung));
+    setzeBeschaeftigt(false);
+  }
+
   const offene = dokumente.filter((d) => d.status === "offen" && d.vorschlag);
   const gefiltert = !!(vorschlag || status || nur || art || pfad);
 
@@ -240,6 +287,8 @@ export function Dokumentliste(props: {
             <option value="personendaten">mit personenbezogenen Daten</option>
             <option value="duplikate">Duplikate</option>
             <option value="fehler">nicht lesbar</option>
+            <option value="ohne_freigabe">bestätigt, aber nicht freigegeben</option>
+            <option value="pruefung_faellig">Prüfung fällig</option>
           </select>
         </label>
         <label className="feld">
@@ -323,6 +372,7 @@ export function Dokumentliste(props: {
             stufen={stufen}
             gesperrt={beschaeftigt}
             einstufen={(pfade, stufe) => void einstufen(pfade, stufe)}
+            lenken={(pfade, aenderung) => void lenken(pfade, aenderung)}
             zeigeVorschau={zeigeVorschau}
           />
         ))}

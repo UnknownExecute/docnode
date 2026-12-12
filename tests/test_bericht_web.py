@@ -132,6 +132,59 @@ def test_stufen_umbenennen_und_ergaenzen(lage):
     assert antwort.status_code == 400 and "noch vergeben" in antwort.json()["fehler"]
 
 
+def test_freigabe_und_pruefdatum(lage):
+    client, _ = lage
+    akte = "korpus/personal/akte.txt"
+
+    def dokument(**parameter):
+        liste = client.get("/api/bericht/dokumente", params=parameter).json()["dokumente"]
+        return {d["pfad"]: d for d in liste}
+
+    d = dokument()[akte]
+    assert (d["freigegeben_von"], d["freigegeben_am"], d["pruefdatum"], d["lenkung_von"], d["herkunft"]) == (None,) * 5
+    assert client.post("/api/einstufung", json={"ziel": "datei", "pfade": [akte],
+                                                "stufe": "streng_vertraulich"}).status_code == 200
+    assert list(dokument(nur="ohne_freigabe")) == [akte]
+    antwort = client.post("/api/lenkung", json={"ziel": "datei", "pfade": [akte], "freigabe": "erteilen",
+                                                "pruefdatum": "2020-01-31", "anmerkung": "Jahresprüfung"})
+    assert antwort.status_code == 200 and antwort.json() == {"geschrieben": 1}
+    d = dokument()[akte]
+    assert d["freigegeben_von"] and d["freigegeben_am"] > 0 and d["pruefdatum"] == "2020-01-31"
+    assert "Prüfung fällig seit 31.01.2020" in d["abweichung"]
+    assert dokument(nur="ohne_freigabe") == {} and list(dokument(nur="pruefung_faellig")) == [akte]
+    k = client.get("/api/bericht").json()["kennzahlen"]
+    assert (k["freigegeben"], k["bestaetigt_ohne_freigabe"], k["mit_pruefdatum"], k["pruefung_faellig"]) == (1, 0, 1, 1)
+
+    # Ordner: Die Angabe gilt für alles darin und für die Ordner darunter.
+    assert client.post("/api/lenkung", json={"ziel": "ordner", "pfade": ["korpus"],
+                                             "pruefdatum": "2031-06-30"}).json() == {"geschrieben": 1}
+    ordner = {o["pfad"]: o for o in client.get("/api/bericht").json()["ordner"]}
+    assert ordner["korpus"]["pruefdatum"] == "2031-06-30" and ordner["korpus"]["lenkung_von"] is None
+    assert ordner["korpus/vertraege"]["lenkung_von"] == "korpus"
+    geerbt = dokument(pfad="korpus/vertraege")["korpus/vertraege/Dokument1.docx"]
+    assert geerbt["pruefdatum"] == "2031-06-30" and geerbt["lenkung_von"] == "korpus"
+    assert dokument()[akte]["pruefdatum"] == "2020-01-31"  # die eigene Angabe geht vor
+
+    verlauf = client.get("/api/lenkung/verlauf", params={"pfad": akte}).json()
+    assert len(verlauf) == 1 and verlauf[0]["anmerkung"] == "Jahresprüfung" and verlauf[0]["herkunft"] == "docnode"
+    assert len(client.get("/api/lenkung/verlauf").json()) == 2
+    assert client.get("/api/einstufung/verlauf").json()[0]["herkunft"] == "docnode"
+
+    assert client.post("/api/lenkung", json={"ziel": "datei", "pfade": [akte], "freigabe": "zuruecknehmen",
+                                             "pruefdatum": ""}).json() == {"geschrieben": 1}
+    d = dokument()[akte]
+    # Ohne eigene Angabe gilt wieder, was am Ordner steht.
+    assert d["freigegeben_von"] is None and (d["pruefdatum"], d["lenkung_von"]) == ("2031-06-30", "korpus")
+    for koerper in ({"ziel": "datei", "pfade": [akte]},
+                    {"ziel": "datei", "pfade": [akte], "pruefdatum": "übermorgen"},
+                    {"ziel": "datei", "pfade": ["korpus/fehlt.txt"], "freigabe": "erteilen"}):
+        antwort = client.post("/api/lenkung", json=koerper)
+        assert antwort.status_code == 400 and antwort.json()["fehler"]
+    assert client.post("/api/lenkung", json={"ziel": "datei", "pfade": [akte], "freigabe": "ja"}).status_code == 400
+    seite = client.get("/api/bericht/export", params={"format": "html"}).text
+    assert "Verlauf von Freigabe und Prüfdatum" in seite and "Jahresprüfung" in seite
+
+
 # --- Kommandozeile --------------------------------------------------------------
 @pytest.fixture
 def index(korpus: Path, tmp_path: Path) -> str:

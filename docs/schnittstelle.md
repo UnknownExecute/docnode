@@ -245,7 +245,8 @@ entschieden), `geerbt` (ein Ordner darüber ist entschieden) oder `offen`.
 
 Parameter, alle freiwillig: `pfad` (nur Dokumente unter diesem Ordner), `vorschlag` und `stufe`
 (Kennung), `status` (`bestaetigt`, `geerbt`, `offen`), `art` (Art personenbezogener Daten),
-`nur` (`abweichungen`, `personendaten`, `duplikate`, `fehler`), `versatz` (Standard 0), `anzahl`
+`nur` (`abweichungen`, `personendaten`, `duplikate`, `fehler`, `ohne_freigabe` für bestätigt, aber
+nicht freigegeben, `pruefung_faellig`), `versatz` (Standard 0), `anzahl`
 (Standard 100, höchstens 500).
 
 ```json
@@ -303,8 +304,38 @@ nichts geschrieben.
 ### `GET /api/einstufung/verlauf`
 
 Alle Entscheidungen, neueste zuerst (höchstens 500), mit `pfad` nur zu diesem Ziel:
-`[{"ziel", "pfad", "stufe", "von", "am", "vorschlag", "anmerkung"}]`. `stufe` `null` heißt
-zurückgenommen, `vorschlag` ist der Vorschlag zum Zeitpunkt der Entscheidung.
+`[{"ziel", "pfad", "stufe", "von", "am", "vorschlag", "anmerkung", "herkunft"}]`. `stufe` `null`
+heißt zurückgenommen, `vorschlag` ist der Vorschlag zum Zeitpunkt der Entscheidung, `herkunft`
+ist `docnode` oder der Name der Quelle, aus der die Stufe eingelesen wurde.
+
+### Freigabe und Prüfdatum
+
+Jedes Dokument in `GET /api/bericht/dokumente` trägt zusätzlich `freigegeben_von`,
+`freigegeben_am` (Unix-Sekunden), `pruefdatum` (`JJJJ-MM-TT`, nächste Prüfung fällig am),
+`lenkung_von` (der Ordner, von dem diese Angaben geerbt sind, `null` bei eigener oder keiner
+Angabe) und `herkunft` (Name der Quelle, wenn Stufe oder Freigabe eingelesen wurden, sonst
+`null`). Die Ordner in `GET /api/bericht` tragen `freigegeben_von`, `freigegeben_am`,
+`pruefdatum` und `lenkung_von` (ein Ordner darüber). `kennzahlen` enthält zusätzlich
+`freigegeben`, `bestaetigt_ohne_freigabe`, `mit_pruefdatum` und `pruefung_faellig`.
+
+`POST /api/lenkung` trägt die Angaben für den angemeldeten Benutzer ein:
+
+```json
+{"ziel": "datei", "pfade": ["korpus/Personal/doc00655.pdf"], "freigabe": "erteilen",
+ "pruefdatum": "2027-12-31", "anmerkung": ""}
+```
+
+`freigabe` ist `erteilen`, `zuruecknehmen` oder fehlt (unverändert). `pruefdatum` ist ein Datum
+(`JJJJ-MM-TT` oder `TT.MM.JJJJ`), `""` zum Löschen oder fehlt (unverändert). Eines von beiden
+muss angegeben sein. Antwort `{"geschrieben": 1}` (Ziele, bei denen sich etwas geändert hat).
+400 mit `fehler`, wenn ein Ziel nicht im Index steht oder das Datum nicht lesbar ist. Dann wird
+nichts geschrieben.
+
+`GET /api/lenkung/verlauf` liefert alle Einträge, neueste zuerst (höchstens 500), mit `pfad` nur
+zu diesem Ziel: `[{"ziel", "pfad", "freigegeben_von", "freigegeben_am", "pruefdatum", "von", "am",
+"herkunft", "anmerkung"}]`. Jeder Eintrag ist der Stand nach der Änderung; ohne `freigegeben_von`
+gibt es ab da keine Freigabe. Das Einlesen aus einer CSV-Datei gibt es nur auf der Kommandozeile
+(`docnode lenkung-import`).
 
 ### `GET /api/bericht/export`
 
