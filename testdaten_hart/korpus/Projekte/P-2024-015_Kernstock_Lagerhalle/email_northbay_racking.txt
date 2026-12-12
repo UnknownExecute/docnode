@@ -1,0 +1,36 @@
+From: Daniel Hargreaves <d.hargreaves@northbay-racking.example>
+To: Katrin Lesjak <k.lesjak@achleitner-metallbau.example>
+Cc: Georg Thaller; Helmut Kernstock
+Sent: Thursday, 7 November 2024 16:48
+Subject: Kernstock extension, hall 2 - pallet racking interface with your steel frame
+
+Dear Ms Lesjak,
+
+Mr Thaller suggested I contact you directly. We are supplying the pallet racking for the
+new extension (six double runs, top beam level at 6.90 m) and will start installation on
+2 December. Before we finalise our layout I need to clarify three points with you as the
+steelwork contractor.
+
+1. Tying the racking to the building columns. Our installers would like to fix the top
+   ties of runs 1 and 6 to your columns in rows A and D, using clamps on the inner flange
+   (no drilling, no welding). The horizontal load per tie is approx. 1.5 kN. Would you
+   accept this, or do the columns have to remain free of any attachments? I understand
+   that the columns on gridlines 1 and 2 carry an intumescent coating - we would of course
+   keep clear of those.
+
+2. Clear height under the haunches. Your general arrangement drawing shows 7.42 m clear
+   under the haunch at the eaves and 8.50 m eaves height. Can you confirm 7.42 m is the
+   as-built figure? Our top pallet needs 7.30 m including the sprinkler clearance.
+
+3. Column protection. Mr Kernstock told us the column guards are in our scope. We plan
+   400 mm high steel guards bolted to the floor slab only, 50 mm clear of the base plates.
+   Please let me know if the grout around the base plates projects further than that.
+
+A short reply by Friday next week would help us a lot. You can write in German if that
+is easier, my colleague in Vienna will translate.
+
+Kind regards
+Daniel Hargreaves
+Project Engineer
+Northbay Racking Systems Ltd., Leeds
+Phone +44 113 555 0142

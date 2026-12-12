@@ -69,6 +69,11 @@ docnode klassifizierung [--laden schema.json]                   # Stufen und Reg
 python werkzeuge/korpus_erzeugen.py && python werkzeuge/korpus_pruefen.py
 docnode indexieren testdaten/korpus --db index/synth.db
 docnode auswerten --fragen testdaten/fragen.csv --db index/synth.db --kennzeichnung "synthetischer Korpus"
+# Härterer Bestand der Suche (461 Dokumente, 240 Fragen, liegt fertig unter testdaten_hart/, Messung in
+# docs/messung_synthetisch_hart.md). Inhalte in werkzeuge/inhalte_hart/, neu erzeugen nur bei Änderungen dort.
+python werkzeuge/korpus_hart_erzeugen.py
+docnode indexieren testdaten_hart/korpus --db index/hart.db      # rund 15 Minuten auf 4 Kernen
+docnode auswerten --fragen testdaten_hart/fragen.csv --db index/hart.db --kennzeichnung "synthetischer Korpus, härterer Bestand"
 # Messung des Berichts: beide Bestände als ein Ordner, Erwartung in testdaten/einstufung.csv
 docnode indexieren testdaten --db index/bericht.db
 docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer Korpus"
@@ -105,4 +110,8 @@ docnode bericht-auswerten --db index/bericht.db --kennzeichnung "synthetischer K
   der Datei müssen lesbar sein) ist der Standard und bleibt es. Nach Änderungen an `acl.py` oder `rechte.py`
   den Gesamttest gegen Samba laufen lassen (`docs/rechtepruefung.md`, Abschnitt Testumgebung).
   Zahlen daraus immer als „gegen Samba“ kennzeichnen, nicht als Windows.
+- Änderungen an der Suche an beiden Beständen messen (`testdaten/korpus` und `testdaten_hart/korpus`).
+  Einstellungen, die an einem Bestand gewählt wurden, am anderen gegenprüfen und das im Bericht sagen.
+  `testdaten_hart/` liegt absichtlich nicht unter `testdaten/`, weil die Messung des Berichts `testdaten/`
+  als einen Ordner liest.
 - Eigener Testbestand (`./korpus`, `./fragen.csv`), `modelle/` und `index/` stehen in `.gitignore`.

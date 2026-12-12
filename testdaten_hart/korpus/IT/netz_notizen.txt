@@ -1,0 +1,26 @@
+NETZ - eigene Notizen (dp), zuletzt 03.10.2024
+=============================================
+
+Patchfeld Serverschrank (von oben):
+ Feld A 1-24  -> Buero EG (Dosen E01-E24), A7 = Empfang, A8 = Kopierer EG
+ Feld B 1-24  -> Buero OG (Dosen O01-O24), B19/B20 = Technik Plotter
+ Feld C 1-12  -> Halle 1 (C1 Meisterbuero, C2 Terminal, C3 WLAN, C4 Tablet-Halterung, C5-C8 frei)
+ Feld C 13-24 -> Halle 2 (C13 Plasma, C14 Bohr-Saege-Anlage, C15 Bandsaege, C16 Terminal, C17 WLAN, C18 Tablet)
+ LWL 1/2      -> Halle 2 Unterverteiler (seit 2021, Kupfer war zu lang - 104 m!)
+
+Switch-Ports mit Sonderbehandlung:
+ Port 41-44 = Maschinennetz (VLAN 30), NICHT umstecken
+ Port 45    = Telefonanlage
+ Port 47    = NAS
+ Port 48    = Uplink Firewall
+
+Offene Punkte:
+ - Dose O14 (Kaltenegger) hat Wackelkontakt, Elektriker fragen
+ - WLAN Halle 2 hinten beim Plasma schwach -> evtl. sechste Sendestation, Angebot Sattler ca. 480,-
+ - Tunnel Bahnhofstr. bricht bei Gewitter ab (2x im Juli), Sattler meint Ueberspannungsschutz am Modem dort fehlt
+ - alter Switch im Lager Bahnhofstr. ist nur 100 Mbit, tauschen wenn Budget
+ - Gaeste-WLAN Code fuer Oktober an Empfang gegeben am 01.10.
+ - Drucker Meisterbuero: feste Adresse .53 vergeben, vorher immer Chaos nach Stromausfall
+ - USV Selbsttest am 01.10. ok, Restlaufzeit 24 min bei 61 % Last
+
+Beschriftung fehlt noch: Feld C komplett, Dosen Halle 2

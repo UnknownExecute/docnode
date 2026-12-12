@@ -83,3 +83,9 @@ Ränge schlugen den ersten Platz der Vektorsuche.
   brauchen je Seite eher länger.
 - Die OCR-Quelle `claude` (Cloud) ist in dieser Messung nicht enthalten. Sie ist nur gegen einen
   Ersatzserver getestet.
+
+**Nachtrag 2026-12-12: härterer Bestand.** Ein zweiter, größerer Bestand (461 Dokumente, 240 Fragen,
+`docs/messung_synthetisch_hart.md`) hat einen Fehler der Fusion gezeigt: Dokumente, die nur die
+Volltextsuche kennt, kamen nie unter die ersten zehn. Nach der Korrektur liegt die Hybridsuche auf diesem
+ersten Bestand bei 78 % (Top 1), 89 % (Top 5) und 96 % (Top 10), wortgleich 100 %, umschrieben 78 %.
+Die Tabellen oben zeigen den Stand davor.

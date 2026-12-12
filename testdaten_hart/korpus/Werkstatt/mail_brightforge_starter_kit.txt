@@ -1,0 +1,41 @@
+From: Olivia Hartwell <o.hartwell@brightforge.example>
+To: Juergen Feldhofer <einkauf@achleitner-metallbau.example>
+Cc: Dominik Poelzl <d.poelzl@achleitner-metallbau.example>
+Date: Tue, 15 Oct 2024 10:42
+Subject: RE: PX125-24-0387 - consumables pricing and dross problem
+
+Dear Juergen,
+
+Thank you for your email and the photos. Good to hear that the machine is in daily use now.
+
+1) Dross on the 10 mm connection plates
+From the photos this is classic low-speed dross combined with a worn nozzle. Your operator was cutting 10 mm at 125 A with the 125 A set, at 1,400 mm/min. Please use the 85 A consumables for 10 mm and run at about 2,100 mm/min as per the cut chart. The 125 A set is meant for 15 mm and above. Also please re-run the torch height calibration after every nozzle change. Your service report shows it was skipped on 1 October.
+
+2) Consumables pricing
+We can offer you our annual consumables agreement. Prices are in EUR, ex works Sheffield, valid until 31 March 2025:
+
+  BF-220-125E  Electrode 125 A      pack of 5    EUR  61.50
+  BF-220-125N  Nozzle 125 A         pack of 5    EUR  48.00
+  BF-220-085E  Electrode 85 A       pack of 5    EUR  57.00
+  BF-220-085N  Nozzle 85 A          pack of 5    EUR  44.50
+  BF-220-045E  Electrode 45 A       pack of 5    EUR  55.00
+  BF-220-045N  Nozzle 45 A          pack of 5    EUR  42.00
+  BF-220-125S  Shield 125 A         each         EUR  23.80
+  BF-220-SR    Swirl ring           each         EUR  31.00
+  BC-30        Coolant, 10 l can    each         EUR  39.00
+
+With a commitment of EUR 2,500 per year you get 12 % off these prices and free shipping on orders above EUR 300. Delivery is normally five working days to Austria. Customs paperwork is included, as we ship from our EU warehouse in Rotterdam.
+
+3) Spare torch
+You asked about a spare machine torch MT-125. List price is EUR 1,180.00. Most customers of your size do not keep one. I would rather suggest a spare torch lead (EUR 640.00), because lead damage from hot parts is the more common failure.
+
+4) 500-hour inspection
+Your hour counter was at 61 arc hours on commissioning day plus four weeks, so I expect you will reach 500 hours around May or June next year. Please book six weeks in advance. Our technician Callum Reid will come again.
+
+Please let me know if you would like me to draw up the agreement.
+
+Kind regards
+Olivia Hartwell
+Customer Support Europe
+Brightforge Tooling Ltd., Sheffield
++44 114 555 0142
