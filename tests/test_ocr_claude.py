@@ -220,9 +220,10 @@ def test_cloud_ocr_ueber_hilfsprozess_bei_gesperrtem_netz(korpus: Path, tmp_path
     speicher = Speicher(tmp_path / "i.db", einbetter_name="hash", dimension=einbetter.dimension)
     netzsperre.sperren()
     try:
-        # Der Hauptprozess selbst kommt nicht ins Netz, auch nicht zum Ersatzserver.
+        # Der Hauptprozess selbst kommt nicht ins Netz. Nur Verbindungen auf dem eigenen
+        # Rechner (Loopback) lässt die Sperre zu, 192.0.2.1 ist eine fremde Testadresse.
         with pytest.raises(netzsperre.NetzwerkGesperrt):
-            socket.create_connection(("127.0.0.1", 9), timeout=1)
+            socket.create_connection(("192.0.2.1", 9), timeout=1)
         bericht = indexiere(korpus, speicher, einbetter, ocr_quelle="claude", ocr_modell="claude-haiku-5-5")
     finally:
         netzsperre.freigeben()

@@ -1,4 +1,9 @@
-# Architektur Phase 0
+# Architektur
+
+Phase 0 (Machbarkeitstest auf der Kommandozeile) steht zuerst, Phase 1 (Dienst und Oberfläche
+für den Einzelplatz) im Abschnitt am Ende.
+
+## Phase 0
 
 Phase 0 ist ein Machbarkeitstest ohne Oberfläche. Er beantwortet zwei Fragen:
 Findet die Hybridsuche das richtige Dokument (Ziel: 80 % in den Top 5), und wie viele
@@ -85,3 +90,68 @@ Die Texte sind sauberer und die Scans gleichmäßiger als in der Praxis.
 
 Für den eigenen Bestand: Dokumente nach `./korpus`, Fragen nach `./fragen.csv`
 (Spalten `frage,erwartete_datei`, freiwillig `art`), dann `docnode indexieren` und `docnode auswerten`.
+
+## Phase 1: Dienst und Oberfläche
+
+`docnode dienst` startet einen lokalen Dienst mit Web-Oberfläche für den Einzelplatz: Ordner
+wählen, suchen mit Fundstelle und Vorschau, laufende Aktualisierung. Die Pipeline aus Phase 0
+bleibt unverändert, der Dienst ruft `pipeline.indexiere` nur auf. Die HTTP-Schnittstelle steht in
+`docs/schnittstelle.md`.
+
+| Modul | Aufgabe |
+| --- | --- |
+| `dienst.py` | Kern ohne HTTP: Index, Quellordner, Arbeiter-Thread für den Abgleich, Suche, Vorschau, Stand. |
+| `web.py` | FastAPI-Routen, Schutz des lokalen Dienstes, Auslieferung der gebauten Oberfläche. |
+| `quellen.py` | Liste der Quellordner (in den Metadaten des Index), Prüfungen beim Hinzufügen, Kennungen. |
+| `abgleich.py` | Billiger Vergleich Ordner gegen Index über Größe und Änderungsdatum, ohne Dateien zu lesen. |
+| `waechter.py` | Dateiüberwachung (watchdog), entprellt. Meldet nur, dass sich etwas getan hat. |
+| `vorschau.py` | Seitentext aus Abschnitten zusammensetzen, Fundstelle und Suchwörter markieren. |
+| `verzeichnisse.py` | Ordnernamen für die Ordnerwahl. |
+| `oeffnen.py` | Datei mit dem Standardprogramm öffnen oder im Dateimanager zeigen. |
+| `oberflaeche/` | React-Oberfläche. Der Bau landet in `src/docnode/web_statisch/` und wird vom Dienst ausgeliefert. |
+
+### Entscheidungen
+
+- **Ein Index, mehrere Quellordner.** Jeder Ordner bekommt eine Kennung, und jeder Indexpfad
+  beginnt damit (`<kennung>/<relativer Pfad>`). `speicher.Bereich` ist die Sicht der Pipeline auf
+  den Teil eines Ordners. Ein Index statt einer Datei je Ordner, weil die Rangfusion nur innerhalb
+  eines Index vergleichbare Ränge liefert.
+- **Abgleich statt nur Überwachung.** Der Arbeiter gleicht einen Ordner ab: beim Start, nach dem
+  Hinzufügen, wenn die Dateiüberwachung etwas meldet, regelmäßig (Standard alle 300 s) und auf
+  Wunsch. Der Abgleich vergleicht zuerst nur Größe und Datum. Erst bei einem Unterschied läuft
+  die Pipeline. Netzlaufwerke melden Änderungen nicht zuverlässig, deshalb ist der regelmäßige
+  Abgleich die Grundlage und die Überwachung nur der schnelle Weg.
+- **Ein nicht erreichbarer Ordner leert den Index nicht.** Fehlt der Ordner oder ist er völlig
+  leer, obwohl der Index Dateien kennt (ausgehängtes Laufwerk), bleibt der Index stehen.
+- **Suche während der Indexierung.** Der Dienst hat eine Datenbankverbindung für Anfragen und
+  eine eigene im Arbeiter (SQLite im WAL-Modus). Das Modell wird geteilt: Die Indexierung bettet
+  in Stapeln von 8 Abschnitten ein und lässt wartende Suchanfragen dazwischen vor.
+- **Schutz des lokalen Dienstes.** Der Dienst lauscht nur auf 127.0.0.1. Weil jede Webseite im
+  Browser versuchen kann, ihn anzusprechen, prüft er den `Host`-Kopf (DNS-Rebinding), lehnt
+  schreibende Anfragen ohne JSON-Inhaltstyp oder mit fremdem Ursprung ab und setzt eine
+  Content-Security-Policy, die nur den eigenen Ursprung erlaubt. Die Dokumentationsseite von
+  FastAPI ist abgeschaltet, weil sie Skripte von einem CDN lädt.
+- **Originaldateien nur über den Index.** `/api/datei` und `/api/oeffnen` nehmen einen Indexpfad,
+  schlagen ihn im Index nach und prüfen, dass das Ziel im Quellordner liegt. Ein Pfad aus der
+  Anfrage wird nie direkt geöffnet. PDFs und Bilder kommen zur Anzeige, alles andere als Download.
+- **Loopback-Ausnahme der Netzsperre.** `netzsperre.sperren()` erlaubt Verbindungen zu
+  127.0.0.0/8, ::1 und `localhost`. Unter Windows baut Python sein internes Socketpaar über
+  127.0.0.1 auf, ohne das läuft dort kein asyncio und damit kein Dienst. Damit ein Proxy auf dem
+  eigenen Rechner kein Weg nach außen wird, entfernt die Sperre die Proxy-Angaben aus der
+  Umgebung des Prozesses. Alles andere bleibt gesperrt.
+- **Die Oberfläche lädt nichts von außen.** Keine Schriften, keine Skripte, kein CDN. Der gebaute
+  Stand liegt im Repository, damit zum Ausprobieren kein Node nötig ist.
+
+### Bekannte Grenzen
+
+- Sobald sich in einem Ordner etwas ändert, läuft die Pipeline über den ganzen Ordner und bildet
+  für jede Datei die Prüfsumme. Verarbeitet wird nur Geändertes, gelesen wird aber alles. Für
+  große Bestände auf Netzlaufwerken braucht es einen Lauf, der nur die betroffenen Dateien anfasst.
+- Ein laufender Indexlauf lässt sich nur zwischen zwei Dateien beenden. Eine lange OCR hält das
+  Beenden des Dienstes so lange auf.
+- Der Fortschritt zählt fertige Dateien. Die Datei, an der gerade gearbeitet wird, ist nicht sichtbar.
+- Office-Dateien haben nur eine Textvorschau. PDFs und Bilder zeigt der Browser im Original,
+  TIFF nicht.
+- Der Index liegt unverschlüsselt vor, und der Dienst kennt keine Anmeldung. Wer am Rechner
+  angemeldet ist, erreicht ihn. Das gehört zu Phase 3.
+- Fehlt das Modell, wird nicht indexiert, und die Suche läuft nur im Volltext.

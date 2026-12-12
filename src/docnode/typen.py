@@ -48,6 +48,51 @@ class Treffer:
     quellen: dict[str, int] = field(default_factory=dict)  # Rang je Teilsuche
 
 
+@dataclass(frozen=True)
+class Quellordner:
+    """Ein vom Dienst überwachter Ordner. Die Kennung ist der erste Teil jedes
+    Indexpfads (`<kennung>/<Pfad relativ zum Quellordner>`)."""
+
+    kennung: str
+    pfad: str  # absoluter Pfad auf dem Rechner
+
+
+@dataclass(frozen=True)
+class DateiEintrag:
+    """Was der Index über eine Datei weiß (ohne Inhalt)."""
+
+    rel_pfad: str  # Pfad im Index
+    groesse: int
+    geaendert: float
+    seiten: int
+    quelle: str  # 'text', 'ocr' oder 'gemischt'
+    fehler: str | None = None
+
+
+@dataclass(frozen=True)
+class IndexAbschnitt:
+    """Ein gespeicherter Abschnitt mit seiner Nummer im Index, für die Vorschau."""
+
+    id: int
+    seite: int
+    position: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Abgleichsbefund:
+    """Ergebnis des billigen Vergleichs zwischen Quellordner und Index."""
+
+    dateien: int  # unterstützte Dateien im Ordner
+    neu: int
+    geaendert: int
+    entfernt: int
+
+    @property
+    def noetig(self) -> bool:
+        return bool(self.neu or self.geaendert or self.entfernt)
+
+
 @dataclass
 class OcrErgebnis:
     """Ergebnis der OCR für eine Datei. Bei `fehler` sind die Seiten leer."""

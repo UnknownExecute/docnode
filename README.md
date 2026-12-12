@@ -1,9 +1,28 @@
 # docnode
 
-Lokale Dokumentensuche für KMU. Dieser Stand ist Phase 0: ein Machbarkeitstest auf der
-Kommandozeile, der einen Ordner einliest, Text erkennt, indexiert und die Suchqualität misst.
+Lokale Dokumentensuche für KMU. Dieser Stand ist Phase 1: ein lokaler Dienst mit Web-Oberfläche
+für den Einzelplatz (Ordner wählen, suchen mit Fundstelle und Vorschau, laufende Aktualisierung).
+Darunter liegt die Pipeline aus Phase 0, die auch auf der Kommandozeile läuft und die
+Suchqualität misst.
 
-## Schnellstart
+## Oberfläche starten
+
+```bash
+uv venv --python 3.12 .venv && . .venv/bin/activate && uv pip install -e ".[modell,dienst]"
+docnode modell-laden                       # einmalig, etwa 2,3 GB
+docnode dienst --ordner testdaten/korpus   # öffnet http://127.0.0.1:8765 im Browser
+```
+
+Weitere Ordner lassen sich in der Oberfläche hinzufügen oder mit mehreren `--ordner` angeben.
+Quellordner werden nur gelesen. Der Index liegt unter `index/dienst.db`. Der Dienst lauscht nur
+auf dem eigenen Rechner und baut keine Verbindung nach außen auf.
+
+Unter Windows: venv mit `.venv\Scripts\activate` aktivieren. Scans und Fotos brauchen Tesseract
+(mit Deutsch) und Ghostscript im Suchpfad. Ohne beides `docnode dienst --ohne-ocr` starten, dann
+werden nur Dateien mit vorhandenem Text durchsucht. Ohne Modell geht `--einbetter keiner`
+(nur Volltext, eigene Indexdatei mit `--db`).
+
+## Kommandozeile und Messung
 
 ```bash
 sudo apt-get install tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng ghostscript

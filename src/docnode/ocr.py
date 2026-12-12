@@ -29,6 +29,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import netzsperre
 from .einlesen import BILDER
 from .text import MIN_ZEICHEN_JE_SEITE, sichtbare_zeichen
 from .typen import OcrErgebnis, Seite
@@ -164,7 +165,7 @@ def _ocr_claude(
     if fehlend:
         befehl += ["--seiten", ",".join(str(n) for n in fehlend)]
     befehl.append(str(pfad))
-    lauf = _starte(befehl, zeitlimit)
+    lauf = _starte(befehl, zeitlimit, mit_netz=True)
     if lauf.returncode != 0:
         meldung = lauf.stderr.decode("utf-8", "replace").strip().splitlines()
         raise OcrFehler("Claude: " + (meldung[-1][-500:] if meldung else f"Code {lauf.returncode}"))
@@ -178,9 +179,13 @@ def _ocr_claude(
     return seiten, len(erkannt)
 
 
-def _starte(befehl: list[str], zeitlimit: float) -> subprocess.CompletedProcess:
+def _starte(befehl: list[str], zeitlimit: float, *, mit_netz: bool = False) -> subprocess.CompletedProcess:
     # Ohne diese Grenze blockieren sich parallele Tesseract-Prozesse gegenseitig (OpenMP).
     umgebung = dict(os.environ, OMP_THREAD_LIMIT="1")
+    if mit_netz:
+        # Die Netzsperre vergisst Proxy-Angaben. Nur der Hilfsprozess der Cloud-OCR
+        # bekommt sie zurück, sonst erreicht er hinter einem Firmenproxy die API nicht.
+        umgebung.update(netzsperre.gemerkte_proxys())
     try:
         return subprocess.run(befehl, capture_output=True, timeout=zeitlimit, env=umgebung)
     except FileNotFoundError as fehler:

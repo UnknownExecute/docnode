@@ -9,12 +9,13 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import sqlite_vec
 
-from .typen import Abschnitt, DateiInfo
+from .typen import Abschnitt, DateiEintrag, DateiInfo, IndexAbschnitt
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (schluessel TEXT PRIMARY KEY, wert TEXT);
@@ -50,17 +51,26 @@ class Speicher:
         einbetter_name: str | None = None,
         dimension: int | None = None,
         modellpfad: str | None = None,
+        mehrere_threads: bool = False,
     ):
         """Öffnet oder erstellt den Index.
 
         Mit `einbetter_name` (Indexieren) wird geprüft, dass ein bestehender Index
         mit demselben Einbetter gebaut wurde. Ohne (Suchen) gilt, was im Index steht.
+
+        `mehrere_threads` erlaubt, die Verbindung aus mehreren Threads zu benutzen.
+        Der Aufrufer muss die Zugriffe dann selbst nacheinander ordnen (der Dienst
+        hält dafür eine Sperre).
         """
         self.pfad = str(pfad)
         if self.pfad != ":memory:":
             Path(self.pfad).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.pfad)
+        self.db = sqlite3.connect(self.pfad, check_same_thread=not mehrere_threads, timeout=30)
         self.db.execute("PRAGMA foreign_keys = ON")
+        if self.pfad != ":memory:":
+            # WAL: Suchanfragen lesen weiter, während der Dienst im Hintergrund indexiert.
+            self.db.execute("PRAGMA journal_mode = WAL")
+            self.db.execute("PRAGMA busy_timeout = 30000")
         self.db.enable_load_extension(True)
         sqlite_vec.load(self.db)
         self.db.enable_load_extension(False)
@@ -250,5 +260,134 @@ class Speicher:
             "SELECT rel_pfad, fehler FROM dateien WHERE fehler IS NOT NULL ORDER BY rel_pfad"
         ).fetchall()
 
+    # --- Für Dienst und Oberfläche (Phase 1) ------------------------------
+    @staticmethod
+    def _eintrag(z) -> DateiEintrag:
+        return DateiEintrag(z[0], z[1] or 0, z[2] or 0.0, z[3] or 0, z[4] or "text", z[5])
+
+    _EINTRAG_SPALTEN = "rel_pfad, groesse, geaendert, seiten, quelle, fehler"
+
+    def datei_eintraege(self, rel_pfade: list[str]) -> dict[str, DateiEintrag]:
+        """Einträge zu den genannten Indexpfaden. Unbekannte Pfade fehlen im Ergebnis."""
+        ergebnis: dict[str, DateiEintrag] = {}
+        for start in range(0, len(rel_pfade), 500):
+            stueck = rel_pfade[start : start + 500]
+            platzhalter = ",".join("?" * len(stueck))
+            for z in self.db.execute(
+                f"SELECT {self._EINTRAG_SPALTEN} FROM dateien WHERE rel_pfad IN ({platzhalter})",
+                stueck,
+            ):
+                ergebnis[z[0]] = self._eintrag(z)
+        return ergebnis
+
+    def eintraege_im_bereich(self, praefix: str) -> list[DateiEintrag]:
+        """Alle Einträge, deren Indexpfad mit `praefix` beginnt (z. B. "korpus/")."""
+        return [
+            self._eintrag(z)
+            for z in self.db.execute(
+                f"SELECT {self._EINTRAG_SPALTEN} FROM dateien "
+                "WHERE substr(rel_pfad, 1, ?) = ? ORDER BY rel_pfad",
+                (len(praefix), praefix),
+            )
+        ]
+
+    def zaehle_bereich(self, praefix: str) -> tuple[int, int]:
+        """(Dateien, davon mit Fehler) im Bereich."""
+        z = self.db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(fehler IS NOT NULL), 0) FROM dateien "
+            "WHERE substr(rel_pfad, 1, ?) = ?",
+            (len(praefix), praefix),
+        ).fetchone()
+        return z[0], z[1]
+
+    def entferne_bereich(self, praefix: str) -> int:
+        """Löscht alle Dateien eines Bereichs aus dem Index (Quellordner entfernt)."""
+        weg = [e.rel_pfad for e in self.eintraege_im_bereich(praefix)]
+        with self.db:
+            for rel_pfad in weg:
+                self.entferne_datei(rel_pfad)
+        return len(weg)
+
+    def setze_dateistand(self, praefix: str, stand: dict[str, tuple[int, float]]) -> int:
+        """Trägt Größe und Änderungsdatum nach, ohne den Inhalt anzufassen.
+
+        Gedacht für Dateien, die nur ein neues Datum bekommen haben (gleiche
+        Prüfsumme): Sonst sähe der Abgleich sie jedes Mal wieder als geändert.
+        `stand` hat Pfade relativ zum Quellordner."""
+        geaendert = 0
+        with self.db:
+            for eintrag in self.eintraege_im_bereich(praefix):
+                neu = stand.get(eintrag.rel_pfad[len(praefix):])
+                if neu and (neu[0] != eintrag.groesse or neu[1] != eintrag.geaendert):
+                    self.db.execute(
+                        "UPDATE dateien SET groesse = ?, geaendert = ? WHERE rel_pfad = ?",
+                        (neu[0], neu[1], eintrag.rel_pfad),
+                    )
+                    geaendert += 1
+        return geaendert
+
+    def abschnitte_der_datei(self, rel_pfad: str, seite: int | None = None) -> list[IndexAbschnitt]:
+        """Abschnitte einer Datei in Lesereihenfolge, auf Wunsch nur einer Seite."""
+        sql = ("SELECT a.id, a.seite, a.position, a.text FROM abschnitte a "
+               "JOIN dateien d ON d.id = a.datei_id WHERE d.rel_pfad = ?")
+        werte: list = [rel_pfad]
+        if seite is not None:
+            sql += " AND a.seite = ?"
+            werte.append(seite)
+        return [IndexAbschnitt(*z) for z in self.db.execute(sql + " ORDER BY a.position", werte)]
+
+    def seite_des_abschnitts(self, abschnitt_id: int) -> tuple[str, int] | None:
+        """(Indexpfad, Seite) zu einem Abschnitt, oder None."""
+        z = self.db.execute(
+            "SELECT d.rel_pfad, a.seite FROM abschnitte a JOIN dateien d ON d.id = a.datei_id "
+            "WHERE a.id = ?", (abschnitt_id,),
+        ).fetchone()
+        return (z[0], z[1]) if z else None
+
     def schliessen(self) -> None:
         self.db.close()
+
+
+class Bereich:
+    """Sicht auf den Teil des Index, der zu einem Quellordner gehört.
+
+    Der Dienst hält mehrere Quellordner in einem Index. Jeder Indexpfad beginnt
+    mit der Kennung des Ordners (`<kennung>/...`). Die Pipeline kennt nur Pfade
+    relativ zum Quellordner. Diese Sicht setzt beim Schreiben die Kennung davor
+    und beschränkt das Löschen verschwundener Dateien auf den eigenen Bereich.
+    Alles andere reicht sie an den Speicher durch.
+    """
+
+    def __init__(self, speicher: Speicher, kennung: str):
+        if not kennung or "/" in kennung:
+            raise ValueError(f"Ungültige Kennung: {kennung!r}")
+        self._speicher = speicher
+        self.kennung = kennung
+        self.praefix = kennung + "/"
+
+    def _mit_praefix(self, info: DateiInfo) -> DateiInfo:
+        return replace(info, rel_pfad=self.praefix + info.rel_pfad)
+
+    def ist_aktuell(self, info: DateiInfo) -> bool:
+        return self._speicher.ist_aktuell(self._mit_praefix(info))
+
+    def speichere_datei(self, info: DateiInfo, *args, **kwargs) -> int:
+        return self._speicher.speichere_datei(self._mit_praefix(info), *args, **kwargs)
+
+    def entferne_datei(self, rel_pfad: str) -> None:
+        self._speicher.entferne_datei(self.praefix + rel_pfad)
+
+    def entferne_verschwundene(self, vorhandene: set[str]) -> int:
+        weg = [e.rel_pfad for e in self._speicher.eintraege_im_bereich(self.praefix)
+               if e.rel_pfad[len(self.praefix):] not in vorhandene]
+        with self._speicher.db:
+            for rel_pfad in weg:
+                self._speicher.entferne_datei(rel_pfad)
+        return len(weg)
+
+    def alle_dateien(self) -> list[str]:
+        return [e.rel_pfad[len(self.praefix):]
+                for e in self._speicher.eintraege_im_bereich(self.praefix)]
+
+    def __getattr__(self, name: str):
+        return getattr(self._speicher, name)
