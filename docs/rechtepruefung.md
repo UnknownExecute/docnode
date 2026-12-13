@@ -343,6 +343,12 @@ python werkzeuge/rechtetest/rechtetest.py --bericht docs/messung_rechtetest.md
 pytest -q tests/test_rechtetest_samba.py     # derselbe Lauf als Test, überspringt sich ohne Umgebung
 ```
 
+Das Skript setzt die Zugriffslisten mit `samba-tool ntacl set --service=FREIGABE`. Ohne die Angabe
+der Freigabe schreibt `samba-tool` zusätzlich Unix-Rechte an die Ordner. Liegt die Umgebung auf
+einem Dateisystem mit POSIX-ACLs, sperrt Linux dann den Weg durch den Ordner Personal, und der
+Server verweigert `Personal\Umzug.txt`, obwohl die Windows-Zugriffsliste der Datei das Lesen erlaubt
+(3 Abweichungen, alle in die sichere Richtung: der Server zeigt weniger als vorhergesagt).
+
 Mit Claude ausprobieren (nach einem Rechteabgleich):
 
 ```bash
