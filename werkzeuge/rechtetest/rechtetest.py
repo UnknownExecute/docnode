@@ -227,10 +227,10 @@ def main() -> int:
 
     datei = "daten/Einzelfaelle/nur_clara.txt"
     ziel = str(WURZEL / "daten/Einzelfaelle/nur_clara.txt")
-    alt = subprocess.run([*SAMBA_TOOL, "ntacl", "get", "--as-sddl", ziel], check=True,
+    alt = subprocess.run([*SAMBA_TOOL, "ntacl", "get", "--as-sddl", "--service=daten", ziel], check=True,
                          capture_output=True, text=True).stdout.strip()
     sid_clara = speicher.verzeichniskonto("clara").benutzer.sid
-    samba_tool("ntacl", "set", "O:BAG:DUD:PAI(A;;FA;;;BA)", ziel)  # clara verliert das Recht
+    samba_tool("ntacl", "set", "--service=daten", "O:BAG:DUD:PAI(A;;FA;;;BA)", ziel)  # clara verliert das Recht
     try:
         s1 = server_sagt("clara", [datei])[datei]
         v1 = vorhersage(speicher, "clara", [datei], True)[datei]
@@ -249,7 +249,7 @@ def main() -> int:
         z = gleiche_rechte_ab(speicher, ("daten",))["daten"]
         v2 = vorhersage(speicher, "clara", [datei], True)[datei]
     finally:
-        samba_tool("ntacl", "set", alt, ziel)
+        samba_tool("ntacl", "set", "--service=daten", alt, ziel)
     assert sid_clara in alt
     sag(f"**ACL geändert:** clara das Leserecht an `{datei}` entzogen.\n")
     sag(f"- Server: {ja(s1)}")

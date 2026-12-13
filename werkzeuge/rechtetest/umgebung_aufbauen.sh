@@ -91,7 +91,13 @@ S_EMIL=$(sid user emil)
 # --- Ordner mit ACLs (SDDL). Dateien kommen danach über SMB und erben. -----------
 LESEN=0x1200a9      # Lesen und Ausführen
 AENDERN=0x1301bf
-ntacl() { $ST ntacl set "$1" "$2" >/dev/null; }
+# Immer mit --service: Nur dann gilt "ignore system acls" der Freigabe auch für samba-tool.
+# Ohne die Angabe schreibt samba-tool zusätzlich Unix-Rechte (POSIX-ACLs) an die Ordner, und
+# Linux sperrt dann den Weg durch einen verschlossenen Ordner, den Windows erlauben würde.
+ntacl() {
+    local freigabe=${2#"$WURZEL"/}
+    $ST ntacl set --service="${freigabe%%/*}" "$1" "$2" >/dev/null
+}
 D="$WURZEL/daten"
 ntacl "O:BAG:DUD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;$LESEN;;;DU)" "$D"
 ntacl "O:BAG:DUD:PAI(A;OICI;FA;;;BA)(A;OICI;$LESEN;;;DU)" "$WURZEL/leitung"
